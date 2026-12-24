@@ -215,7 +215,7 @@ replace_once(records,
     fun launchSystemCamera() {
         val file = File(context.cacheDir, "dual-ticket-" + System.currentTimeMillis() + ".jpg")
         try {
-            val uri = FileProvider.getUriForFile(context, "com.dualai.app.fileprovider", file)
+            val uri = FileProvider.getUriForFile(context, "com.dualai.app.debug.alpha03.fileprovider", file)
             pendingCameraFile = file
             pendingCameraUri = uri
             systemCameraLauncher.launch(uri)
@@ -658,5 +658,12 @@ fun DataHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryG
     }
 }
 ''', encoding="utf-8")
+
+# Give Alpha03 a side-by-side application ID so it never overwrites the installed Alpha02 test app.
+gradle = root.parent.parent / "build.gradle.kts"
+replace_once(gradle, 'applicationIdSuffix = ".debug"', 'applicationIdSuffix = ".debug.alpha03"', "Alpha03 application ID suffix")
+replace_once(gradle, 'versionCode = 2', 'versionCode = 3', "Alpha03 version code")
+replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha03"', "Alpha03 version name")
+replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha03"', "Alpha03 launcher label")
 
 print("Applied DUAL V1.0 feature restoration: latest draw numbers, system camera, hot/cold analysis, custom manual picker, and compact navigation.")
