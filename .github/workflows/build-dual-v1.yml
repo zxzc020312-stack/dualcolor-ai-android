@@ -8,6 +8,7 @@ on:
       - "BUILD_DUAL_V1.md"
       - "scripts/patch_android_sources.py"
       - "scripts/inspect_v1_features.py"
+      - "scripts/patch_missing_v1_features.py"
   workflow_dispatch:
 
 permissions:
@@ -56,6 +57,9 @@ jobs:
       - name: Apply Kotlin fixes found by CI
         run: python3 scripts/patch_android_sources.py
 
+      - name: Restore missing V1.0 user-facing features
+        run: python3 scripts/patch_missing_v1_features.py
+
       - name: Run Android unit tests
         working-directory: dual_source/DUAL_AI_V1.0_Android
         run: gradle :app:testDebugUnitTest --stacktrace
@@ -67,7 +71,7 @@ jobs:
       - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.0-alpha02-debug-apk
+          name: dual-ai-v1.0-alpha03-debug-apk
           path: |
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
             dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
