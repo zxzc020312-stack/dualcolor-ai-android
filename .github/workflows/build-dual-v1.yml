@@ -5,6 +5,7 @@ on:
     branches: ["dual-v1.0-rebuild"]
     paths:
       - "DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip"
+      - "BUILD_DUAL_V1.md"
   workflow_dispatch:
 
 permissions:
