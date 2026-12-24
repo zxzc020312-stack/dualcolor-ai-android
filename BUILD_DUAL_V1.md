@@ -41,3 +41,5 @@
 CI 流水线脚本已重建，重新执行 Android 单元测试和 Debug APK 编译。
 
 CI 现在使用独立、可复查的 scripts/patch_android_sources.py 修复首轮编译发现的 Kotlin 字符串模板和 Room DAO 缺失方法，然后重新运行测试。
+
+执行 V1.0 功能源码核查：追踪开奖记录展示、系统相机调用、冷热号入口和自定义选号设置的实际实现位置，再修复后重新验收。
