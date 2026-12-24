@@ -1,8 +1,8 @@
-name: Build DualColor AI V9.0-phase4 APK
+name: Build DualColor AI V9.0.1 APK
 
 on:
   push:
-    branches: [v9-phase2]
+    branches: [v9.0.1-number-recognition]
   workflow_dispatch:
 
 permissions:
@@ -35,7 +35,7 @@ jobs:
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: dualcolor-ai-v9-phase4-debug-apk
+          name: dualcolor-ai-v9.0.1-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
   mobile-ui:
