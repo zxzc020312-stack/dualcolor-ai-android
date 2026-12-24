@@ -57,3 +57,5 @@ V1.0 Alpha 03 修复范围：
 - 底部导航精简为首页/选号/数据/记录/设置；选号内含智能/自定义，数据内含冷热/概率/模型。
 
 Alpha03 安装安全：测试包使用独立 applicationId（com.dualai.app.debug.alpha03），可与 Alpha02 并存，不会覆盖或清除旧版数据。首次 Alpha03 构建生成专用测试签名密钥并作为单独的 90 天 Actions Artifact 保存；该密钥只用于 Alpha 测试包，绝不用于正式发布。后续构建应从首次 Alpha03 的 signing-key artifact 恢复同一密钥，以支持覆盖升级。
+
+后续 Alpha03/Alpha04 测试构建从首次 Alpha03 运行 51687074616 的 `dual-ai-v1-debug-signing-key` Artifact 恢复同一 debug keystore，确保同一测试包 applicationId 可以覆盖升级。该密钥 Artifact 保留90天，正式发布前必须另建私有发布签名密钥，不能复用测试密钥。
