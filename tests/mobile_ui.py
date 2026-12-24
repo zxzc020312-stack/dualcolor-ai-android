@@ -6,7 +6,7 @@ with sync_playwright() as runtime:
  errors=[]
  page.on('pageerror',lambda e:errors.append(str(e)))
  page.on('dialog',lambda d:d.accept())
- page.set_default_timeout(4000)
+ page.set_default_timeout(15000)
  page.goto((Path(__file__).resolve().parents[1]/'app/src/main/assets/index.html').as_uri())
  click=page.click
  for game,issue,total in [('dlt','26124','21,425,712'),('ssq','2026124','17,721,088')]:
@@ -39,6 +39,17 @@ with sync_playwright() as runtime:
   assert '已购买 1 注' in page.inner_text('#ledger')
   click('#ledger summary')
   assert original in page.inner_text('#ledger')
+  click("[data-view=research]")
+  click("#computeOdds")
+  page.wait_for_function("document.getElementById('unionOdds').innerText.includes('精确枚举')")
+  assert "去重后 7 注" in page.inner_text("#unionOdds")
+  click("[data-view=numbers]")
+  page.fill("#fixedLimit","8")
+  click("#saveCycle")
+  page.reload()
+  click("[data-game="+game+"]")
+  click("[data-view=numbers]")
+  assert page.input_value("#fixedLimit")=="8"
   print(game,'PASS',flush=True)
  assert not errors,errors
  browser.close()

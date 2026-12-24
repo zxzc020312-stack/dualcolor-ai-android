@@ -1,4 +1,4 @@
-name: Build DualColor AI V9.0-phase2 APK
+name: Build DualColor AI V9.0-phase3 APK
 
 on:
   push:
@@ -35,6 +35,17 @@ jobs:
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: dualcolor-ai-v9-phase2-debug-apk
+          name: dualcolor-ai-v9-phase3-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+  mobile-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mobile browser checks
+        run: |
+          python3 -m venv /tmp/ui-test
+          /tmp/ui-test/bin/pip install playwright
+          /tmp/ui-test/bin/playwright install --with-deps chromium
+          /tmp/ui-test/bin/python tests/mobile_ui.py
