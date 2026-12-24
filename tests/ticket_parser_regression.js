@@ -37,4 +37,24 @@ for(const sample of lineBreaks){
  assert.equal(rows.length,2);
  assert.equal(parse('ssq',rows[1]).a.join(','),'5,7,9,18,19,30');
 }
+
+const extraSsq=[
+ ['02 06 14 16 23 25 04',[2,6,14,16,23,25],[4]],
+ ['2. 05 07 09 18 19 30 15',[5,7,9,18,19,30],[15]],
+ ['05,07,09,18,19,30 / 15',[5,7,9,18,19,30],[15]],
+ ['第2注：05 07 09 18 19 30＋15',[5,7,9,18,19,30],[15]],
+ ['03 11 14 20 27 33｜16',[3,11,14,20,27,33],[16]]
+];
+for(const [line,a,b] of extraSsq){const got=parse('ssq',line);assert.deepEqual(got.a,a,line);assert.deepEqual(got.b,b,line);}
+const extraDlt=[
+ ['01 08 13 22 31 03 09',[1,8,13,22,31],[3,9]],
+ ['4. 04,09,11,13,24,02,11',[4,9,11,13,24],[2,11]]
+];
+for(const [line,a,b] of extraDlt){const got=parse('dlt',line);assert.deepEqual(got.a,a,line);assert.deepEqual(got.b,b,line);}
+// Exercise the complete save path with three spaced rows and blank lines.
+const saveText='1. 02 06 14 16 23 25 + 04\\n\\n2. 05 07 09 18 19 30 + 15\\n\\n3. 01 17 20 21 30 32 + 03';
+vm.runInContext(`game='ssq';$('ticketInput').value=${JSON.stringify(saveText)};$('ticketIssue').value='';$('ticketCost').value='2';saveTicketLines()`,context);
+const saved=JSON.parse(vm.runInContext('JSON.stringify(store.tickets.ssq)',context));
+assert.equal(saved.length,3,'complete save flow should save all three spaced rows');
+assert.deepEqual(saved.map(x=>x.a.join(' ')),['2 6 14 16 23 25','5 7 9 18 19 30','1 17 20 21 30 32']);
 console.log('PASS ticket parser: numbered rows, Chinese prefixes, parentheses, full-width digits/plus, NBSP/ideographic/zero-width spaces, SSQ, DLT, newline variants, invalid rows');
