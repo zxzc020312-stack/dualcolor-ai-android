@@ -1,0 +1,662 @@
+from pathlib import Path
+
+root = Path("dual_source/DUAL_AI_V1.0_Android/app/src/main")
+pkg = root / "java/com/dualai/app"
+screens = pkg / "ui/screens"
+screens.mkdir(parents=True, exist_ok=True)
+
+def replace_once(path: Path, old: str, new: str, label: str):
+    content = path.read_text(encoding="utf-8")
+    if new in content:
+        return
+    if old not in content:
+        raise SystemExit(label + ": source anchor not found in " + str(path))
+    path.write_text(content.replace(old, new, 1), encoding="utf-8")
+
+# Home screen: render the actual latest draw balls, clearly distinguishing unverified rows.
+home = screens / "HomeScreen.kt"
+replace_once(home,
+    "import com.dualai.app.domain.model.LotteryGame\n",
+    "import com.dualai.app.domain.model.LotteryGame\nimport com.dualai.app.ui.components.NumberBall\n",
+    "home NumberBall import")
+replace_once(home,
+    '    val latestDraw = verifiedDraws.maxByOrNull { it.issue.toLongOrNull() ?: 0L }\n',
+    '    val latestDraw = verifiedDraws.maxByOrNull { it.issue.toLongOrNull() ?: 0L }\n'
+    '    val latestDisplayDraw = latestDraw ?: savedDraws.maxByOrNull { it.drawDateBoundaryEpochMillis ?: it.importedAt }\n',
+    "latest draw source")
+replace_once(home,
+    '        SectionCard("开奖数据更新") {\n',
+    r'''        SectionCard("最近一期开奖号码") {
+            val draw = latestDisplayDraw
+            if (draw == null) {
+                Text("当前没有本地开奖记录。请先点击下方“手动更新最近200期”。", style = MaterialTheme.typography.bodySmall)
+            } else {
+                val isVerified = draw.verified && draw.confirmedBy.isNotBlank()
+                Text("第" + draw.issue + "期 · " + draw.drawDate, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (isVerified) "来源核验通过" else "待核验数据：仅供查看，不参与模型、回测或判奖",
+                    color = if (isVerified) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(if (game == LotteryGame.SSQ) "红球" else "前区", style = MaterialTheme.typography.labelLarge)
+                val front = draw.frontNumbers.split(Regex("[,，、\\s]+")).mapNotNull { it.toIntOrNull() }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    front.forEach { NumberBall(it) }
+                }
+                Text(if (game == LotteryGame.SSQ) "蓝球" else "后区", style = MaterialTheme.typography.labelLarge)
+                val back = draw.backNumbers.split(Regex("[,，、\\s]+")).mapNotNull { it.toIntOrNull() }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    back.forEach { NumberBall(it, isBack = true) }
+                }
+            }
+        }
+        SectionCard("开奖数据更新") {
+''',
+    "latest draw visual section")
+replace_once(home,
+    'TextButton(onClick = { onNavigate(2) }) { Text("查看完整概率说明 →") }',
+    'TextButton(onClick = { onNavigate(2) }) { Text("查看冷热号与概率分析 →") }',
+    "home data hub link")
+
+# Compact, phone-friendly top-level navigation. Probability/model pages remain inside the Data hub.
+(pkg / "ui/DualApp.kt").write_text(r'''package com.dualai.app.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dualai.app.DualApplication
+import com.dualai.app.data.local.UserSettingsEntity
+import com.dualai.app.domain.model.LotteryGame
+import com.dualai.app.ui.screens.DataHubScreen
+import com.dualai.app.ui.screens.HomeScreen
+import com.dualai.app.ui.screens.RecordsScreen
+import com.dualai.app.ui.screens.SelectionHubScreen
+import com.dualai.app.ui.screens.SettingsScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+private enum class MainTab(val label: String) {
+    HOME("首页"), SELECT("选号"), DATA("数据"), RECORDS("记录"), SETTINGS("设置")
+}
+
+@Composable
+fun DualApp() {
+    val context = LocalContext.current
+    val database = (context.applicationContext as DualApplication).database
+    val userSettings by database.userSettingsDao().observe().collectAsStateWithLifecycle(initialValue = null)
+    val scope = rememberCoroutineScope()
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedGame by rememberSaveable { mutableStateOf(LotteryGame.SSQ) }
+    var darkTheme by rememberSaveable { mutableStateOf(true) }
+    var plainMode by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(userSettings?.id) {
+        userSettings?.let { darkTheme = it.darkTheme; plainMode = it.plainMode }
+    }
+
+    com.dualai.app.ui.theme.DualTheme(darkTheme = darkTheme) {
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    MainTab.entries.forEachIndexed { index, tab ->
+                        val icon = when (tab) {
+                            MainTab.HOME -> Icons.Rounded.Home
+                            MainTab.SELECT -> Icons.Rounded.AutoAwesome
+                            MainTab.DATA -> Icons.Rounded.Analytics
+                            MainTab.RECORDS -> Icons.Rounded.ReceiptLong
+                            MainTab.SETTINGS -> Icons.Rounded.Settings
+                        }
+                        NavigationBarItem(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            icon = { Icon(icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        ) { padding ->
+            Box(Modifier.padding(padding)) {
+                when (MainTab.entries[selectedTab]) {
+                    MainTab.HOME -> HomeScreen(
+                        selectedGame, plainMode,
+                        onGameChange = { selectedGame = it },
+                        onNavigate = { selectedTab = it.coerceIn(0, MainTab.entries.lastIndex) }
+                    )
+                    MainTab.SELECT -> SelectionHubScreen(selectedGame, plainMode) { selectedGame = it }
+                    MainTab.DATA -> DataHubScreen(selectedGame, plainMode) { selectedGame = it }
+                    MainTab.RECORDS -> RecordsScreen(selectedGame) { selectedGame = it }
+                    MainTab.SETTINGS -> SettingsScreen(
+                        darkTheme = darkTheme,
+                        onDarkThemeChange = { value ->
+                            darkTheme = value
+                            scope.launch(Dispatchers.IO) {
+                                val current = database.userSettingsDao().get() ?: UserSettingsEntity()
+                                database.userSettingsDao().save(current.copy(darkTheme = value))
+                            }
+                        },
+                        plainMode = plainMode,
+                        onPlainModeChange = { value ->
+                            plainMode = value
+                            scope.launch(Dispatchers.IO) {
+                                val current = database.userSettingsDao().get() ?: UserSettingsEntity()
+                                database.userSettingsDao().save(current.copy(plainMode = value))
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+''', encoding="utf-8")
+
+# Replace embedded CameraX capture with a full-resolution capture through the phone's camera app.
+records = screens / "RecordsScreen.kt"
+replace_once(records, "import android.net.Uri\n",
+    "import android.net.Uri\nimport androidx.activity.compose.rememberLauncherForActivityResult\nimport androidx.activity.result.contract.ActivityResultContracts\nimport androidx.core.content.FileProvider\n",
+    "system camera imports")
+replace_once(records,
+    '    var showCamera by remember { mutableStateOf(false) }\n    var capturedImageUri by remember { mutableStateOf<Uri?>(null) }\n',
+    '    var capturedImageUri by remember { mutableStateOf<Uri?>(null) }\n'
+    '    var capturedImageFile by remember { mutableStateOf<File?>(null) }\n'
+    '    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }\n'
+    '    var pendingCameraFile by remember { mutableStateOf<File?>(null) }\n',
+    "system camera state")
+replace_once(records,
+    '    val ocr = remember { OfflineTicketOcr() }\n'
+    '    DisposableEffect(ocr) { onDispose { ocr.close() } }\n'
+    '    DisposableEffect(capturedImageUri) {\n'
+    '        val fileUri = capturedImageUri\n'
+    '        onDispose { fileUri?.path?.let { File(it).delete() } }\n'
+    '    }\n',
+    r'''    val ocr = remember { OfflineTicketOcr() }
+    val systemCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val uri = pendingCameraUri
+        val file = pendingCameraFile
+        pendingCameraUri = null
+        pendingCameraFile = null
+        if (success && uri != null && file?.exists() == true) {
+            capturedImageFile = file
+            capturedImageUri = uri
+            message = "已调用手机自带相机拍摄。照片已返回，请检查后再识别。"
+        } else {
+            file?.delete()
+            message = "拍照已取消或未成功；你可以重新打开相机。"
+        }
+    }
+    DisposableEffect(ocr) { onDispose { ocr.close() } }
+    DisposableEffect(capturedImageFile) {
+        val file = capturedImageFile
+        onDispose { file?.delete() }
+    }
+
+    fun launchSystemCamera() {
+        val file = File(context.cacheDir, "dual-ticket-" + System.currentTimeMillis() + ".jpg")
+        try {
+            val uri = FileProvider.getUriForFile(context, "com.dualai.app.fileprovider", file)
+            pendingCameraFile = file
+            pendingCameraUri = uri
+            systemCameraLauncher.launch(uri)
+        } catch (error: Exception) {
+            pendingCameraFile = null
+            pendingCameraUri = null
+            file.delete()
+            message = "无法打开手机相机：" + (error.message ?: "请检查是否安装相机应用")
+        }
+    }
+''',
+    "system camera launcher")
+replace_once(records,
+    r'''            if (showCamera) {
+                CameraCapturePanel(
+                    onImageCaptured = { uri ->
+                        capturedImageUri = uri
+                        showCamera = false
+                        message = "照片已拍摄。请先检查图片，再点击识别。"
+                    },
+                    onClose = { showCamera = false }
+                )
+            } else if (capturedImageUri != null) {
+''',
+    '            if (capturedImageUri != null) {\n',
+    "remove embedded CameraX panel")
+replace_once(records,
+    'OutlinedButton(onClick = { capturedImageUri = null; showCamera = true }, enabled = !ocrRunning, modifier = Modifier.fillMaxWidth()) { Text("重新拍照") }',
+    'OutlinedButton(onClick = { capturedImageUri = null; capturedImageFile = null; launchSystemCamera() }, enabled = !ocrRunning, modifier = Modifier.fillMaxWidth()) { Text("重新打开手机相机") }',
+    "system camera retake")
+replace_once(records,
+    'Button(onClick = { showCamera = true }, modifier = Modifier.fillMaxWidth()) { Text("打开相机") }',
+    'Button(onClick = { launchSystemCamera() }, modifier = Modifier.fillMaxWidth()) { Text("打开手机自带相机") }',
+    "system camera open")
+
+# FileProvider grants the external camera app temporary write access to a private cache image.
+manifest = root / "AndroidManifest.xml"
+replace_once(manifest,
+    '''        </activity>
+    </application>
+</manifest>
+''',
+    '''        </activity>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.dualai.app.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
+''',
+    "FileProvider manifest")
+xml_dir = root / "res/xml"
+xml_dir.mkdir(parents=True, exist_ok=True)
+(xml_dir / "file_paths.xml").write_text(r'''<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="ticket_camera_images" path="." />
+</paths>
+''', encoding="utf-8")
+
+# Manual custom picker: taps actual number chips and saves a validated ticket to the local record database.
+(screens / "CustomSelectionScreen.kt").write_text(r'''package com.dualai.app.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.room.withTransaction
+import com.dualai.app.DualApplication
+import com.dualai.app.data.local.TicketEntity
+import com.dualai.app.domain.engine.BudgetGuard
+import com.dualai.app.domain.engine.BudgetPolicy
+import com.dualai.app.domain.engine.NumberPreferencePolicy
+import com.dualai.app.domain.engine.SpendSnapshot
+import com.dualai.app.domain.model.LotteryGame
+import com.dualai.app.domain.model.Ticket
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Calendar
+import java.util.TimeZone
+
+@Composable
+fun CustomSelectionScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit) {
+    val context = LocalContext.current
+    val database = (context.applicationContext as DualApplication).database
+    val savedDraws by database.drawDao().observeGame(game.name).collectAsStateWithLifecycle(initialValue = emptyList())
+    val savedPreferences by database.numberPreferenceDao().observeGame(game.name).collectAsStateWithLifecycle(initialValue = emptyList())
+    val settings by database.userSettingsDao().observe().collectAsStateWithLifecycle(initialValue = null)
+    val verifiedDraws = remember(game, savedDraws) { savedDraws.filter { it.verified } }
+    val preferenceState = remember(game, savedPreferences, verifiedDraws.size) {
+        NumberPreferencePolicy.evaluate(game, savedPreferences, verifiedDraws.size)
+    }
+    val constraints = preferenceState.constraints
+    val fixedFront = constraints.fixedFront.toSet()
+    val excludedFront = constraints.excludedFront.toSet()
+    val fixedBack = constraints.fixedBack.toSet()
+    val excludedBack = constraints.excludedBack.toSet()
+    var selectedFront by remember(game) { mutableStateOf(emptySet<Int>()) }
+    var selectedBack by remember(game) { mutableStateOf(emptySet<Int>()) }
+    var issueInput by remember(game) { mutableStateOf("") }
+    var status by remember { mutableStateOf("点选号码即可自定义一注；固定号自动选中，弃号不能选择。") }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(game, fixedFront, fixedBack) {
+        selectedFront = fixedFront
+        selectedBack = fixedBack
+    }
+
+    fun toggleNumber(number: Int, current: Set<Int>, fixed: Set<Int>, excluded: Set<Int>, max: Int, update: (Set<Int>) -> Unit) {
+        if (number in fixed || number in excluded) return
+        if (number in current) update(current - number)
+        else if (current.size < max) update(current + number)
+        else status = "已达到" + max + "个号码上限；先取消一个再选。"
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        PageTitle("自定义选号", "不运行模型替你决定号码；由你逐个点选，确认后保存到购买记录。")
+        GameSelector(game, onGameChange)
+        SectionCard("前区 · 选择" + game.frontPickCount + "个") {
+            Text("已选 " + selectedFront.size + " / " + game.frontPickCount + " 个", style = MaterialTheme.typography.titleSmall)
+            (1..game.frontPoolSize).toList().chunked(6).forEach { numbers ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    numbers.forEach { number ->
+                        FilterChip(
+                            selected = number in selectedFront,
+                            onClick = { toggleNumber(number, selectedFront, fixedFront, excludedFront, game.frontPickCount) { selectedFront = it } },
+                            enabled = number !in excludedFront,
+                            label = { Text(number.toString().padStart(2, '0')) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(6 - numbers.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Text("固定号已自动勾选；弃号不可点选。", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        SectionCard("后区 · 选择" + game.backPickCount + "个") {
+            Text("已选 " + selectedBack.size + " / " + game.backPickCount + " 个", style = MaterialTheme.typography.titleSmall)
+            (1..game.backPoolSize).toList().chunked(6).forEach { numbers ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    numbers.forEach { number ->
+                        FilterChip(
+                            selected = number in selectedBack,
+                            onClick = { toggleNumber(number, selectedBack, fixedBack, excludedBack, game.backPickCount) { selectedBack = it } },
+                            enabled = number !in excludedBack,
+                            label = { Text(number.toString().padStart(2, '0')) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(6 - numbers.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        SectionCard("保存这注号码") {
+            OutlinedTextField(
+                value = issueInput,
+                onValueChange = { issueInput = it.filter(Char::isDigit).take(7) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(if (settings?.budgetEnabled == true) "购买期号（预算保护启用时必填）" else "购买期号（可选）") },
+                placeholder = { Text("例如：2026121") }
+            )
+            Text(
+                "当前组合：" + selectedFront.sorted().joinToString(" ") { it.toString().padStart(2, '0') } +
+                    "  +  " + selectedBack.sorted().joinToString(" ") { it.toString().padStart(2, '0') },
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Button(
+                onClick = {
+                    saving = true
+                    scope.launch {
+                        try {
+                            val ticket = Ticket.create(game, selectedFront.toList(), selectedBack.toList())
+                            val now = System.currentTimeMillis()
+                            val issue = issueInput.trim().ifBlank { null }
+                            if (issue != null && !issue.matches(Regex("20\\d{5}"))) error("期号必须为7位YYYYNNN格式")
+                            val result = withContext(Dispatchers.IO) {
+                                database.withTransaction {
+                                    val duplicate = database.ticketDao().existingCanonicalKeys(game.name, listOf(ticket.canonicalKey)).isNotEmpty()
+                                    if (duplicate) return@withTransaction "这注号码已经保存过，没有重复添加。"
+                                    val currentSettings = database.userSettingsDao().get()
+                                    if (currentSettings?.budgetEnabled == true) {
+                                        require(issue != null) { "已启用预算保护，请填写本期期号后再保存。" }
+                                        val calendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"))
+                                        calendar.timeInMillis = now
+                                        calendar.set(Calendar.DAY_OF_MONTH, 1)
+                                        calendar.set(Calendar.HOUR_OF_DAY, 0)
+                                        calendar.set(Calendar.MINUTE, 0)
+                                        calendar.set(Calendar.SECOND, 0)
+                                        calendar.set(Calendar.MILLISECOND, 0)
+                                        val monthStart = calendar.timeInMillis
+                                        val currentSpend = database.ticketDao().spentForIssue(game.name, issue).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                                        val monthSpend = database.ticketDao().spentBetween(monthStart, now).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                                        val decision = BudgetGuard.check(
+                                            game, 1,
+                                            BudgetPolicy(currentSettings.perDrawLimitFen, currentSettings.monthlyLimitFen),
+                                            SpendSnapshot(currentSpend, monthSpend)
+                                        )
+                                        if (!decision.allowed) error(decision.reason)
+                                    }
+                                    val id = database.ticketDao().insert(
+                                        TicketEntity(
+                                            game = game.name,
+                                            frontNumbers = ticket.front.joinToString(","),
+                                            backNumbers = ticket.back.joinToString(","),
+                                            canonicalKey = ticket.canonicalKey,
+                                            source = "custom",
+                                            purchaseDate = now,
+                                            issue = issue,
+                                            amountFen = game.basicPriceFen,
+                                            createdAt = now
+                                        )
+                                    )
+                                    if (id >= 0L) "自定义号码已保存到购买记录。" else "这注号码已存在，没有重复保存。"
+                                }
+                            }
+                            status = result
+                            if (result.startsWith("自定义号码已保存")) {
+                                selectedFront = fixedFront
+                                selectedBack = fixedBack
+                                issueInput = ""
+                            }
+                        } catch (error: Exception) {
+                            status = "保存失败：" + (error.message ?: "请检查号码、期号和预算")
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+                enabled = !saving && selectedFront.size == game.frontPickCount && selectedBack.size == game.backPickCount,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (saving) "正在保存…" else "确认并保存到购买记录") }
+            OutlinedButton(
+                onClick = {
+                    selectedFront = fixedFront
+                    selectedBack = fixedBack
+                    status = "已清空本次手选号码；固定号仍保留。"
+                },
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("清空本次选择") }
+            Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        SectionCard("选号说明") {
+            Text("自定义选号只负责记录你手动选择的组合，不会提高或降低这注号码的理论中奖概率。保存后可在“记录”页面查看和核对。", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+''', encoding="utf-8")
+
+# Descriptive hot/cold analysis from the existing audited history feature extractor.
+(screens / "ColdHotScreen.kt").write_text(r'''package com.dualai.app.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dualai.app.DualApplication
+import com.dualai.app.domain.engine.HistoricalFeatureExtractor
+import com.dualai.app.domain.engine.NumberFeature
+import com.dualai.app.domain.model.LotteryGame
+import com.dualai.app.ui.components.NumberBall
+import java.util.Locale
+
+@Composable
+fun ColdHotScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit) {
+    val context = LocalContext.current
+    val database = (context.applicationContext as DualApplication).database
+    val savedDraws by database.drawDao().observeGame(game.name).collectAsStateWithLifecycle(initialValue = emptyList())
+    val verifiedDraws = remember(game, savedDraws) { savedDraws.filter { it.verified && it.confirmedBy.isNotBlank() } }
+    val snapshotResult = remember(game, verifiedDraws) { runCatching { HistoricalFeatureExtractor.extract(game, verifiedDraws) } }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        PageTitle("冷热号分析", "只统计已经核验的历史开奖；冷热是历史描述，不是下一期预测。")
+        GameSelector(game, onGameChange)
+        SectionCard("数据范围") {
+            Text("当前彩种已核验 " + verifiedDraws.size + " 期", style = MaterialTheme.typography.titleMedium)
+            Text("至少需要20期，并且每期有完整来源摘要和开奖日期，才能计算号码特征。", style = MaterialTheme.typography.bodySmall)
+        }
+        val snapshot = snapshotResult.getOrNull()
+        if (snapshot == null) {
+            SectionCard("暂时无法计算") {
+                Text(snapshotResult.exceptionOrNull()?.message ?: "历史数据不足或未通过核验。", color = MaterialTheme.colorScheme.error)
+                Text("请先到首页更新开奖数据。未核验号码不会混入统计。", style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            SectionCard("统计口径") {
+                Text("统计截止期：" + snapshot.cutoffIssue + " · 样本：" + snapshot.drawCount + "期", style = MaterialTheme.typography.bodyMedium)
+                Text("近20/50/100期出现次数、遗漏期数和Z值均为历史统计。Z值≥1标记偏热，≤-1标记偏冷，其余为中性。", style = MaterialTheme.typography.bodySmall)
+                Text("公平开奖下每期相互独立；偏冷不代表下一期必出，偏热也不代表下一期更容易出。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            SectionCard(if (game == LotteryGame.SSQ) "红球热度" else "前区热度") {
+                snapshot.front.sortedBy { it.number }.forEach { FeatureRow(it, false) }
+            }
+            SectionCard(if (game == LotteryGame.SSQ) "蓝球热度" else "后区热度") {
+                snapshot.back.sortedBy { it.number }.forEach { FeatureRow(it, true) }
+            }
+            SectionCard("整体历史结构") {
+                Text("前区平均和值：" + String.format(Locale.ROOT, "%.2f", snapshot.frontMeanSum))
+                Text("前区平均奇数个数：" + String.format(Locale.ROOT, "%.2f", snapshot.frontMeanOddCount))
+                Text("前区平均连号对数：" + String.format(Locale.ROOT, "%.2f", snapshot.frontMeanConsecutivePairs))
+                Text("后区平均和值：" + String.format(Locale.ROOT, "%.2f", snapshot.backMeanSum))
+                Text("这些是历史样本描述值，不是推荐和值或中奖概率。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeatureRow(feature: NumberFeature, isBack: Boolean) {
+    val label = when {
+        feature.zScore100 >= 1.0 -> "偏热"
+        feature.zScore100 <= -1.0 -> "偏冷"
+        else -> "中性"
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        NumberBall(feature.number, isBack = isBack)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("近20期 " + feature.count20 + "次 · 近50期 " + feature.count50 + "次 · 近100期 " + feature.count100 + "次", style = MaterialTheme.typography.bodySmall)
+            Text("遗漏 " + feature.gap + "期 · Z值 " + String.format(Locale.ROOT, "%.2f", feature.zScore100) + " · 第" + (feature.zoneId + 1) + "区", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        }
+        Text(label, color = when (label) {
+            "偏热" -> MaterialTheme.colorScheme.error
+            "偏冷" -> MaterialTheme.colorScheme.tertiary
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }, style = MaterialTheme.typography.labelMedium)
+    }
+}
+''', encoding="utf-8")
+
+# Two inner hubs keep all functions visible without overcrowding the phone's bottom navigation.
+(screens / "Hubs.kt").write_text(r'''package com.dualai.app.ui.screens
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.dualai.app.domain.model.LotteryGame
+
+@Composable
+fun SelectionHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryGame) -> Unit) {
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(selected = page == 0, onClick = { page = 0 }, label = { Text("智能选号") })
+            FilterChip(selected = page == 1, onClick = { page = 1 }, label = { Text("自定义选号") })
+        }
+        Box(Modifier.weight(1f)) {
+            if (page == 0) SelectionScreen(game, plainMode, onGameChange)
+            else CustomSelectionScreen(game, onGameChange)
+        }
+    }
+}
+
+@Composable
+fun DataHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryGame) -> Unit) {
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(selected = page == 0, onClick = { page = 0 }, label = { Text("冷热号") })
+            FilterChip(selected = page == 1, onClick = { page = 1 }, label = { Text("中奖概率") })
+            FilterChip(selected = page == 2, onClick = { page = 2 }, label = { Text("模型竞争") })
+        }
+        Box(Modifier.weight(1f)) {
+            when (page) {
+                0 -> ColdHotScreen(game, onGameChange)
+                1 -> ProbabilityScreen(game, plainMode, onGameChange)
+                else -> ModelsScreen(game, plainMode)
+            }
+        }
+    }
+}
+''', encoding="utf-8")
+
+print("Applied DUAL V1.0 feature restoration: latest draw numbers, system camera, hot/cold analysis, custom manual picker, and compact navigation.")
