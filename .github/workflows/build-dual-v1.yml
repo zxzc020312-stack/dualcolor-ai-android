@@ -29,11 +29,20 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Create Alpha03 debug signing key for repeatable test upgrades
+      - name: Restore stable Alpha03 debug signing key
+        uses: actions/download-artifact@v4
+        with:
+          name: dual-ai-v1-debug-signing-key
+          path: .signing
+          run-id: 51687074616
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install stable Alpha03 debug signing key
         run: |
-          mkdir -p "$HOME/.android" .signing
-          keytool -genkeypair -noprompt -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" -storetype JKS
-          cp "$HOME/.android/debug.keystore" .signing/debug.keystore
+          test -s .signing/debug.keystore
+          mkdir -p "$HOME/.android"
+          cp .signing/debug.keystore "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
 
       - name: Configure preinstalled Android SDK
         shell: bash
@@ -90,10 +99,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Preserve Alpha03 debug key for future test upgrades
-        uses: actions/upload-artifact@v4
-        with:
-          name: dual-ai-v1-debug-signing-key
-          path: .signing/debug.keystore
-          if-no-files-found: error
-          retention-days: 90
