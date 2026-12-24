@@ -51,5 +51,28 @@ with sync_playwright() as runtime:
   click("[data-view=numbers]")
   assert page.input_value("#fixedLimit")=="8"
   print(game,'PASS',flush=True)
+ # Synthetic network responses. No external draws or purchases.
+ page.evaluate("""() => {
+    window.roundNo=0;
+    Date.now=()=>Date.parse(roundNo?'2026-12-23T22:00:00+08:00':'2026-12-21T12:00:00+08:00');
+    window.fetch=async url=>{
+      const g=url.includes('name=ssq')?'ssq':'dlt';
+      const draws=demoRows(g).slice(0,55);
+      if(roundNo)draws.unshift({...draws[0],issue:g==='ssq'?'2026148':'26148',date:'2026-12-23'});
+      return {ok:true,json:async()=>g==='ssq'?{result:draws.map(t=>({code:t.issue,date:t.date,red:t.a.join(','),blue:t.b.join(',')}))}:{value:{list:draws.map(t=>({lotteryDrawNum:t.issue,lotteryDrawTime:t.date,lotteryDrawResult:t.a.concat(t.b).join(' ')}))}}}
+    }
+ }""")
+ click('[data-view=home]')
+ for game in ['dlt','ssq']:
+  page.evaluate('roundNo=0')
+  click('[data-game='+game+']')
+  click('#studyStart')
+  page.wait_for_function("document.getElementById('studyBoard').innerText.includes('等待 1 期')")
+  click('#studyStart')
+  page.evaluate('roundNo=1')
+  click('#syncBtn')
+  page.wait_for_function("document.getElementById('studyBoard').innerText.includes('有效 1 期')")
+  assert '有效 1 期' in page.inner_text('#studyBoard')
+  print(game,'forward UI PASS',flush=True)
  assert not errors,errors
  browser.close()

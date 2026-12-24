@@ -1,4 +1,4 @@
-name: Build DualColor AI V9.0-phase3 APK
+name: Build DualColor AI V9.0-phase4 APK
 
 on:
   push:
@@ -35,7 +35,7 @@ jobs:
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: dualcolor-ai-v9-phase3-debug-apk
+          name: dualcolor-ai-v9-phase4-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
   mobile-ui:

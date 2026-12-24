@@ -10,8 +10,8 @@ android {
         applicationId 'com.dualresearch.dualcaiv81'
         minSdk 23
         targetSdk 35
-        versionCode 92
-        versionName '9.0-phase3'
+        versionCode 93
+        versionName '9.0-phase4'
     }
 
     compileOptions {
@@ -21,7 +21,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix ".trial3"
+            applicationIdSuffix ".trial4"
             versionNameSuffix '-debug'
         }
         release {
