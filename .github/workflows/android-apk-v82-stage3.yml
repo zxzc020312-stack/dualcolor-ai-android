@@ -28,6 +28,7 @@ jobs:
           mkdir -p source
           unzip -q "双彩AI_V8.2.3_第三阶段_安卓工程源码.zip" -d source
           python scripts/fix_purchase_records_v823.py source/DualColorAI_V8.2_AndroidProject/app/src/main/assets/index.html
+          cp DualColorAI_V8.2_AndroidProject/tests/purchase_records_regression_test.js source/DualColorAI_V8.2_AndroidProject/tests/
       - name: Run lottery logic and purchase-record regression tests
         working-directory: source/DualColorAI_V8.2_AndroidProject
         run: |
