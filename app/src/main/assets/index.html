@@ -91,7 +91,7 @@
   </section>
 
   <section id="view-records" class="view">
-    <div class="card"><div class="section-head"><h2>我的记录 · 锁定方案</h2></div><p class="small-help">锁定只保存预测。点开方案核对实购，旧票不会自动续入。只有从方案确认的记录才关联购买状态。</p><div id="ledger"></div></div><div class="card"><h2>按期实购统计</h2><p class="small-help">按完整组合去重，同一期相同号码只记一次金额和覆盖。无有效期号的记录不计入。</p><div id="actualOdds"></div></div><div class="card"><div class="section-head"><h2>单独录入实购</h2><span class="badge green">本地保存</span></div><div class="field"><label>录入方式：每行一注，前区与后区用 + 分隔</label><textarea id="ticketInput" placeholder="大乐透示例：01 08 13 22 31 + 03 09&#10;双色球示例：01 08 13 22 27 32 + 09"></textarea></div><div class="grid2" style="margin-top:9px"><div class="field"><label>对应开奖期号（可选）</label><input id="ticketIssue" inputmode="numeric" placeholder="大乐透 26123 / 双色球 2026123"></div><div class="field"><label>每注金额（元）</label><input id="ticketCost" type="number" min="0" step="2" value="2"></div></div><div class="row wrapline" style="margin-top:10px"><button class="btn primary" id="saveTickets">保存购买号码</button><button class="btn" id="cameraBtn">打开相机 / 相册</button><button class="btn" id="pasteBtn">粘贴剪贴板</button></div><input id="cameraInput" type="file" accept="image/*" capture="environment" class="hidden"><div id="photoArea" class="hidden"><img id="photoPreview" class="photo-preview" alt="购买号码照片预览"><div class="row wrapline" style="margin-top:8px"><button class="btn soft" id="ocrBtn">识别照片数字</button><button class="btn" id="closePhoto">关闭并清除图片</button></div><div class="field" style="margin-top:8px"><label>识别结果预览（请核对后再复制到录入框）</label><textarea id="ocrText" placeholder="识别结果会显示在这里，你可以手动修改。"></textarea></div><button class="btn primary block" id="useOCR">使用识别结果填入号码框</button><p class="small-help">OCR 需要联网加载识别组件；识别结果可能有误，保存前必须核对号码。</p></div><p class="status" id="ticketStatus">购买记录只保存在本机浏览器。请定期导出备份。</p></div>
+    <div class="card"><div class="section-head"><h2>我的记录 · 锁定方案</h2></div><p class="small-help">锁定只保存预测。点开方案核对实购，旧票不会自动续入。只有从方案确认的记录才关联购买状态。</p><div id="ledger"></div></div><div class="card"><h2>按期实购统计</h2><p class="small-help">按完整组合去重，同一期相同号码只记一次金额和覆盖。无有效期号的记录不计入。</p><div id="actualOdds"></div></div><div class="card"><div class="section-head"><h2>单独录入实购</h2><span class="badge green">本地保存 · 识别引擎 9.0.2</span></div><div class="field"><label>录入方式：每行一注，前区与后区用 + 分隔</label><textarea id="ticketInput" placeholder="大乐透示例：01 08 13 22 31 + 03 09&#10;双色球示例：01 08 13 22 27 32 + 09"></textarea></div><div class="grid2" style="margin-top:9px"><div class="field"><label>对应开奖期号（可选）</label><input id="ticketIssue" inputmode="numeric" placeholder="大乐透 26123 / 双色球 2026123"></div><div class="field"><label>每注金额（元）</label><input id="ticketCost" type="number" min="0" step="2" value="2"></div></div><div class="row wrapline" style="margin-top:10px"><button class="btn primary" id="saveTickets">保存购买号码</button><button class="btn" id="cameraBtn">打开相机 / 相册</button><button class="btn" id="pasteBtn">粘贴剪贴板</button></div><input id="cameraInput" type="file" accept="image/*" capture="environment" class="hidden"><div id="photoArea" class="hidden"><img id="photoPreview" class="photo-preview" alt="购买号码照片预览"><div class="row wrapline" style="margin-top:8px"><button class="btn soft" id="ocrBtn">识别照片数字</button><button class="btn" id="closePhoto">关闭并清除图片</button></div><div class="field" style="margin-top:8px"><label>识别结果预览（请核对后再复制到录入框）</label><textarea id="ocrText" placeholder="识别结果会显示在这里，你可以手动修改。"></textarea></div><button class="btn primary block" id="useOCR">使用识别结果填入号码框</button><p class="small-help">OCR 需要联网加载识别组件；识别结果可能有误，保存前必须核对号码。</p></div><p class="status" id="ticketStatus">购买记录只保存在本机浏览器。请定期导出备份。</p></div>
     <div class="card"><div class="section-head"><h2>旧号码续买评估</h2><span class="badge blue">自动检查</span></div><p class="small-help">系统检查旧票是否符合当前研究候选池，并给出是否纳入本期组合池的管理建议。上期没中奖不会让同一注下一期更容易或更难中奖。</p><div id="renewalList" class="empty">暂无购买记录。</div></div>
     <div class="card"><div class="section-head"><h2>全部购买记录</h2><button class="btn small" id="clearTickets">清空记录</button></div><div id="ticketList" class="empty">暂无记录。</div></div>
   </section>
@@ -111,7 +111,7 @@
     </div>
     <div class="card"><h2>数据管理</h2><div class="row wrapline"><button class="btn primary" id="exportBackup">导出完整备份</button><button class="btn" id="importBackupBtn">恢复备份</button><button class="btn" id="exportDrawCsv">导出开奖 CSV</button><button class="btn" id="resetDemo">清除演示状态</button></div><input type="file" id="backupInput" accept=".json,application/json" class="hidden"><input type="file" id="drawCsvInput" accept=".csv,text/csv" class="hidden"><p class="small-help">完整备份包括历史开奖、个人购买号码、固号、暂弃号码和已锁定方案。</p></div>
   </section>
-  <div class="footer-note">双彩 AI V9.0 第四阶段 · 区间断区、冷热配比与组合覆盖研究 · 不承诺预测或中奖</div>
+  <div class="footer-note">双彩 AI V9.0.2 · 号码录入诊断修复 · 不承诺预测或中奖</div>
 </main>
 <nav class="tabs" aria-label="主导航"><button class="tab active" data-view="home"><span class="ico">⌂</span>首页</button><button class="tab" data-view="pick"><span class="ico">◎</span>智能选号</button><button class="tab" data-view="numbers"><span class="ico">▦</span>号码中心</button><button class="tab" data-view="research"><span class="ico">⌁</span>模型研究</button><button class="tab" data-view="records"><span class="ico">▤</span>我的记录</button></nav>
 <div class="modal-back" id="modal"><div class="modal"><button class="modal-close" id="modalClose">关闭</button><div id="modalBody"></div></div></div><div class="toast" id="toast"></div><div class="drawer-back" id="numberDrawerBackdrop"></div><aside class="number-drawer" id="numberQuickDrawer" aria-label="号码中心快捷窗"><div class="row between"><b>号码中心快捷窗</b><button class="btn small" id="drawerClose">关闭</button></div><p class="drawer-note">在号码详情旁直接管理固号和暂弃，不离开当前详情。</p><div class="pillrow"><button class="pill active" id="drawerFrontTab">前区 / 红球</button><button class="pill" id="drawerBackTab">后区 / 蓝球</button></div><div id="drawerNumbers" class="drawer-grid"></div></aside>
@@ -1021,30 +1021,45 @@ function renderLedger(){
 
 function parseTicketLine(g,line,lineNo){
  const s=SPEC[g];if(!s)throw Error('请先选择双色球或大乐透');
- const original=String(line??'').trim();
- // OCR/复制文本兼容：全角数字和全角加号统一为半角。
- const normalized=original.replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/＋/g,'+');
+ const original=String(line??'');
+ // 清理手机输入法、OCR、剪贴板可能带入的零宽字符和特殊空格。
+ const normalized=original
+  .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u00AD]/g,'')
+  .replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0))
+  .replace(/[＋﹢⁺]/g,'+')
+  .replace(/[－−–—]/g,'-')
+  .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g,' ')
+  .trim();
  const candidates=[{text:normalized,ignoredPrefix:false}];
- // 兼容“8. 号码”“第8注：号码”“（8）号码”等列表序号；仅在原文解析失败时采用，避免误删真实号码。
+ // 只在去掉序号后恰好符合该彩种规则时才忽略序号，避免误删真实号码。
  const prefixPatterns=[
   /^\s*(?:第\s*)?\d{1,3}\s*(?:注|行)\s*[:：、.．)]?\s*/,
-  /^\s*(?:第\s*)?\d{1,3}\s*[.．、)）:：]\s*/,
+  /^\s*(?:序号\s*)?\d{1,3}\s*[.．。、)）:：]\s*/,
   /^\s*[（(]\s*\d{1,3}\s*[）)]\s*/
  ];
- for(const pattern of prefixPatterns){const stripped=normalized.replace(pattern,'');if(stripped!==normalized&&!candidates.some(c=>c.text===stripped))candidates.push({text:stripped,ignoredPrefix:true})}
+ for(const pattern of prefixPatterns){
+  const stripped=normalized.replace(pattern,'');
+  if(stripped!==normalized&&!candidates.some(c=>c.text===stripped))candidates.push({text:stripped,ignoredPrefix:true});
+ }
  const valid=(a,b)=>a.length===s.k&&b.length===s.l&&new Set(a).size===s.k&&new Set(b).size===s.l&&a.every(x=>Number.isInteger(x)&&x>=1&&x<=s.n)&&b.every(x=>Number.isInteger(x)&&x>=1&&x<=s.m);
  for(const candidate of candidates){
-  const parts=candidate.text.split(/[+|｜]/);if(parts.length>2)continue;
+  const parts=candidate.text.split(/[+＋﹢⁺|｜]/);
+  if(parts.length>2)continue;
   let a,b;
-  if(parts.length===2){a=(parts[0].match(/\d+/g)||[]).map(Number);b=(parts[1].match(/\d+/g)||[]).map(Number)}
-  else{const nums=(candidate.text.match(/\d+/g)||[]).map(Number);a=nums.slice(0,s.k);b=nums.slice(s.k)}
+  if(parts.length===2){
+   a=(parts[0].match(/\d+/g)||[]).map(Number);
+   b=(parts[1].match(/\d+/g)||[]).map(Number);
+  }else{
+   const nums=(candidate.text.match(/\d+/g)||[]).map(Number);
+   a=nums.slice(0,s.k);b=nums.slice(s.k);
+  }
   a=sort(a);b=sort(b);
   if(valid(a,b))return {a,b,ignoredPrefix:candidate.ignoredPrefix};
  }
  const where=lineNo?'第 '+lineNo+' 行':'这一行';
- throw Error(where+'号码无法识别（'+s.label+'需要 '+s.k+' 个'+s.front+'号码 + '+s.l+' 个'+s.back+'号码；范围分别为 01–'+pad(s.n)+'、01–'+pad(s.m)+'）：'+original);
+ throw Error(where+'号码无法识别（'+s.label+'需要 '+s.k+' 个'+s.front+'号码 + '+s.l+' 个'+s.back+'号码；范围分别为 01–'+pad(s.n)+'、01–'+pad(s.m)+'）。请检查序号、分隔符或复制文本中的隐藏字符。');
 }
-function saveTicketLines(){const text=$('ticketInput').value.trim();if(!text)throw Error('请先输入购买号码');const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),issue=issueCode(game,$('ticketIssue').value),cost=Number($('ticketCost').value||2);if(!Number.isFinite(cost)||cost<=0)throw Error('请核对金额');const parsed=lines.map((x,i)=>parseTicketLine(game,x,i+1));const ignoredPrefix=parsed.filter(x=>x.ignoredPrefix).length;const existing=new Set(issue?byIssue(game,issue).map(comboKey):[]);const batch=new Set(),added=[];let duplicates=0;for(const p of parsed){const key=p.a.join('-')+'+'+p.b.join('-');if(existing.has(key)||batch.has(key)){duplicates++;continue}batch.add(key);added.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),game,issue,a:p.a,b:p.b,cost,createdAt:new Date().toISOString(),status:'saved'})}if(!added.length)throw Error('这些组合在同一期记录中已经存在，未重复保存。');store.tickets[game].unshift(...added);if(!saveStore()){store.tickets[game].splice(0,added.length);throw Error('保存失败，请检查存储空间')}$('ticketInput').value='';$('ticketStatus').textContent='已保存 '+added.length+' 注；自动识别并忽略 '+ignoredPrefix+' 行序号，重复 '+duplicates+' 注已跳过。';renderTickets();renderHome();toast('已保存 '+added.length+' 注，已忽略 '+ignoredPrefix+' 个行序号；重复 '+duplicates+' 注已跳过。')}
+function saveTicketLines(){const text=$('ticketInput').value.trim();if(!text)throw Error('请先输入购买号码');const lines=text.split(/\r\n?|\n|\u2028|\u2029/g).map(x=>x.trim()).filter(Boolean),issue=issueCode(game,$('ticketIssue').value),cost=Number($('ticketCost').value||2);if(!Number.isFinite(cost)||cost<=0)throw Error('请核对金额');const parsed=lines.map((x,i)=>parseTicketLine(game,x,i+1));const ignoredPrefix=parsed.filter(x=>x.ignoredPrefix).length;const existing=new Set(issue?byIssue(game,issue).map(comboKey):[]);const batch=new Set(),added=[];let duplicates=0;for(const p of parsed){const key=p.a.join('-')+'+'+p.b.join('-');if(existing.has(key)||batch.has(key)){duplicates++;continue}batch.add(key);added.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),game,issue,a:p.a,b:p.b,cost,createdAt:new Date().toISOString(),status:'saved'})}if(!added.length)throw Error('这些组合在同一期记录中已经存在，未重复保存。');store.tickets[game].unshift(...added);if(!saveStore()){store.tickets[game].splice(0,added.length);throw Error('保存失败，请检查存储空间')}$('ticketInput').value='';$('ticketStatus').textContent='已保存 '+added.length+' 注；自动识别并忽略 '+ignoredPrefix+' 行序号，重复 '+duplicates+' 注已跳过。';renderTickets();renderHome();toast('已保存 '+added.length+' 注，已忽略 '+ignoredPrefix+' 个行序号；重复 '+duplicates+' 注已跳过。')}
 function resolveTicketCandidatePool(g,data,plan){
  const saved=plan?.pool||{},analysisPool=plan?.analysis||{};
  let front=Array.isArray(saved.front)?saved.front:Array.isArray(saved.frontPool)?saved.frontPool:Array.isArray(analysisPool.frontPool)?analysisPool.frontPool:null;
