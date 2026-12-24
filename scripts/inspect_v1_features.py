@@ -34,3 +34,18 @@ for p in sorted(root.rglob("*.kt")):
         lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
         print(f"\\n--- {p.relative_to(root)} (first 90 lines) ---")
         print("\\n".join(f"{i+1}: {line}" for i, line in enumerate(lines[:90])))
+
+print("\\n=== FULL NAVIGATION AND DATA IMPLEMENTATION ===")
+selected = [
+    root / "java/com/dualai/app/ui/DualApp.kt",
+    root / "java/com/dualai/app/ui/screens/HomeScreen.kt",
+    root / "java/com/dualai/app/domain/engine/HistoricalFeatureExtractor.kt",
+    root / "java/com/dualai/app/domain/model/LotteryGame.kt",
+    root / "java/com/dualai/app/data/ocr/OfflineTicketOcr.kt",
+]
+for p in selected:
+    if p.exists():
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        print(f"\\n--- FULL {p.relative_to(root)} ({len(lines)} lines) ---")
+        for i, line in enumerate(lines, 1):
+            print(f"{i}: {line}")
