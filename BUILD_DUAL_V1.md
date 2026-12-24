@@ -31,3 +31,5 @@
 
 
 构建流水线修复记录：SDK 许可证接受步骤已调整，避免 sdkmanager 正常提前退出时被 yes 命令的 Broken pipe 误判为失败。
+
+重新触发 V1.0 Android 云端构建。
