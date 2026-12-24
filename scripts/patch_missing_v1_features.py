@@ -664,6 +664,22 @@ gradle = root.parent.parent / "build.gradle.kts"
 replace_once(gradle, 'applicationIdSuffix = ".debug"', 'applicationIdSuffix = ".debug.alpha03"', "Alpha03 application ID suffix")
 replace_once(gradle, 'versionCode = 2', 'versionCode = 3', "Alpha03 version code")
 replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha03"', "Alpha03 version name")
+replace_once(
+    gradle,
+    '    buildTypes {\n        debug {\n',
+    '    signingConfigs {\n'
+    '        getByName("debug") {\n'
+    '            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")\n'
+    '            storePassword = "android"\n'
+    '            keyAlias = "androiddebugkey"\n'
+    '            keyPassword = "android"\n'
+    '        }\n'
+    '    }\n\n'
+    '    buildTypes {\n'
+    '        debug {\n'
+    '            signingConfig = signingConfigs.getByName("debug")\n',
+    "explicit stable debug signing config"
+)
 replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha03"', "Alpha03 launcher label")
 
 print("Applied DUAL V1.0 feature restoration: latest draw numbers, system camera, hot/cold analysis, custom manual picker, and compact navigation.")
