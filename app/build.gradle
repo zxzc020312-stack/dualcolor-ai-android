@@ -21,7 +21,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix ".trial4"
+            applicationIdSuffix ".trial401"
             versionNameSuffix '-debug'
         }
         release {
