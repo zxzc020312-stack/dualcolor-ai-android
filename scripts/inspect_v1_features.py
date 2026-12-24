@@ -49,3 +49,21 @@ for p in selected:
         print(f"\\n--- FULL {p.relative_to(root)} ({len(lines)} lines) ---")
         for i, line in enumerate(lines, 1):
             print(f"{i}: {line}")
+
+print("\\n=== FULL UI, ENTITY AND SAVE FLOW FILES ===")
+selected_more = [
+    root / "java/com/dualai/app/data/local/Entities.kt",
+    root / "java/com/dualai/app/domain/model/Ticket.kt",
+    root / "java/com/dualai/app/ui/components/NumberBall.kt",
+    root / "java/com/dualai/app/data/local/Daos.kt",
+    root / "java/com/dualai/app/ui/screens/RecordsScreen.kt",
+    root / "java/com/dualai/app/ui/screens/SelectionScreen.kt",
+    root / "AndroidManifest.xml",
+    root.parent.parent / "build.gradle.kts",
+]
+for p in selected_more:
+    if p.exists():
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        print(f"\\n--- FULL {p.relative_to(root.parent.parent)} ({len(lines)} lines) ---")
+        for i, line in enumerate(lines, 1):
+            print(f"{i}: {line}")
