@@ -57,10 +57,66 @@ jobs:
 
           models = root / "ui/screens/ModelsScreen.kt"
           model_text = models.read_text(encoding="utf-8")
-          old_label = 'else "$value注"'
-          new_label = 'else "${value}注"'
+          old_label = '$value注'
+          new_label = '          models.write_text(model_text, encoding="utf-8")
+
+          daos = root / "data/local/Daos.kt"
+          dao_text = daos.read_text(encoding="utf-8")
+          old_dao = '''    @Insert(onConflict = OnConflictStrategy.IGNORE)
+              suspend fun insert(ticket: TicketEntity): Long
+
+              @Query("DELETE FROM tickets WHERE id = :id")
+              suspend fun delete(id: Long)
+          '''
+          new_dao = '''    @Insert(onConflict = OnConflictStrategy.IGNORE)
+              suspend fun insert(ticket: TicketEntity): Long
+
+              @Insert(onConflict = OnConflictStrategy.IGNORE)
+              suspend fun insertAll(rows: List<TicketEntity>): List<Long>
+
+              @Query("SELECT canonicalKey FROM tickets WHERE game = :game AND canonicalKey IN (:keys)")
+              suspend fun existingCanonicalKeys(game: String, keys: List<String>): List<String>
+
+              @Query("SELECT COALESCE(SUM(amountFen), 0) FROM tickets WHERE game = :game AND issue = :issue")
+              suspend fun spentForIssue(game: String, issue: String): Long
+
+              @Query("SELECT COALESCE(SUM(amountFen), 0) FROM tickets WHERE createdAt >= :start AND createdAt <= :end")
+              suspend fun spentBetween(start: Long, end: Long): Long
+
+              @Query("DELETE FROM tickets WHERE id = :id")
+              suspend fun deleteById(id: Long): Int
+
+              @Query("DELETE FROM tickets WHERE id = :id")
+              suspend fun delete(id: Long)
+          '''
+          if old_dao in dao_text:
+              dao_text = dao_text.replace(old_dao, new_dao, 1)
+          elif "suspend fun existingCanonicalKeys(game: String, keys: List<String>)" not in dao_text:
+              raise SystemExit("TicketDao insertion anchor not found")
+          daos.write_text(dao_text, encoding="utf-8")
+          print("Applied two Kotlin compile fixes.")
+          PY
+
+      - name: Run Android unit tests
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Build universal debug APK
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Upload APK and test reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: dual-ai-v1.0-alpha02-debug-apk
+          path: |
+            dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
+            dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: error
+          retention-days: 14
+ + '{value}注'
           if old_label in model_text:
-              model_text = model_text.replace(old_label, new_label, 1)
+              model_text = model_text.replace(old_label, new_label)
           elif new_label not in model_text:
               raise SystemExit("ModelsScreen label anchor not found")
           models.write_text(model_text, encoding="utf-8")
