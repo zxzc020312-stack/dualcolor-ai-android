@@ -52,7 +52,7 @@ const extraDlt=[
 ];
 for(const [line,a,b] of extraDlt){const got=parse('dlt',line);assert.deepEqual(got.a,a,line);assert.deepEqual(got.b,b,line);}
 // Exercise the complete save path with three spaced rows and blank lines.
-const saveText='1. 02 06 14 16 23 25 + 04\\n\\n2. 05 07 09 18 19 30 + 15\\n\\n3. 01 17 20 21 30 32 + 03';
+const saveText='1. 02 06 14 16 23 25 + 04\n\n2. 05 07 09 18 19 30 + 15\n\n3. 01 17 20 21 30 32 + 03';
 vm.runInContext(`game='ssq';$('ticketInput').value=${JSON.stringify(saveText)};$('ticketIssue').value='';$('ticketCost').value='2';saveTicketLines()`,context);
 const saved=JSON.parse(vm.runInContext('JSON.stringify(store.tickets.ssq)',context));
 assert.equal(saved.length,3,'complete save flow should save all three spaced rows');
