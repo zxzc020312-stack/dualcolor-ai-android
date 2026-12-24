@@ -53,9 +53,9 @@ with sync_playwright() as runtime:
   # Real mobile-browser save flow: ordinary spaces, blank lines, and optional plus separators.
   click('[data-view=records]')
   if game=='ssq':
-   purchase_text='1. 02 06 14 16 23 25 + 04\\n\\n2. 05,07,09,18,19,30,15\\n\\n3. 01 17 20 21 30 32 + 03'
+   purchase_text='1. 02 06 14 16 23 25 + 04\n\n2. 05,07,09,18,19,30,15\n\n3. 01 17 20 21 30 32 + 03'
   else:
-   purchase_text='1. 01 08 13 22 31 + 03 09\\n\\n2. 02,09,11,17,22,06,12\\n\\n3. 03 10 15 20 25 04 08'
+   purchase_text='1. 01 08 13 22 31 + 03 09\n\n2. 02,09,11,17,22,06,12\n\n3. 03 10 15 20 25 04 08'
   page.fill('#ticketInput',purchase_text)
   click('#saveTickets')
   assert '已保存 3 注' in page.inner_text('#ticketStatus'),page.inner_text('#ticketStatus')
