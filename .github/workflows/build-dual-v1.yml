@@ -7,6 +7,7 @@ on:
       - "DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip"
       - "BUILD_DUAL_V1.md"
       - "scripts/patch_android_sources.py"
+      - "scripts/inspect_v1_features.py"
   workflow_dispatch:
 
 permissions:
@@ -48,6 +49,9 @@ jobs:
           unzip -q "DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip" -d dual_source
           test -f "dual_source/DUAL_AI_V1.0_Android/settings.gradle.kts"
           test -f "dual_source/DUAL_AI_V1.0_Android/app/build.gradle.kts"
+
+      - name: Inspect V1.0 feature implementation
+        run: python3 scripts/inspect_v1_features.py
 
       - name: Apply Kotlin fixes found by CI
         run: python3 scripts/patch_android_sources.py
