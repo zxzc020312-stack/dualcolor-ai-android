@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   test-and-build:
@@ -27,6 +28,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Create Alpha03 debug signing key for repeatable test upgrades
+        run: |
+          mkdir -p "$HOME/.android" .signing
+          keytool -genkeypair -noprompt -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" -storetype JKS
+          cp "$HOME/.android/debug.keystore" .signing/debug.keystore
 
       - name: Configure preinstalled Android SDK
         shell: bash
@@ -68,6 +75,11 @@ jobs:
         working-directory: dual_source/DUAL_AI_V1.0_Android
         run: gradle :app:assembleDebug --stacktrace
 
+      - name: Verify Alpha03 application ID
+        run: |
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          "$AAPT" dump badging dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/app-debug.apk | head -n 1
+
       - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:
@@ -77,3 +89,11 @@ jobs:
             dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
           if-no-files-found: error
           retention-days: 14
+
+      - name: Preserve Alpha03 debug key for future test upgrades
+        uses: actions/upload-artifact@v4
+        with:
+          name: dual-ai-v1-debug-signing-key
+          path: .signing/debug.keystore
+          if-no-files-found: error
+          retention-days: 90
