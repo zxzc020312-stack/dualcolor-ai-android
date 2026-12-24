@@ -1,3 +1,4 @@
+
 name: Build DualColor AI APK
 
 on:
@@ -5,9 +6,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
       - uses: actions/checkout@v4
 
@@ -16,9 +24,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install Android SDK
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -27,6 +37,7 @@ jobs:
       - name: Extract project
         run: |
           unzip -q "双彩AI_V8.1_安卓工程源码.zip" -d project
+          test -f project/DualColorAI_V8.1_AndroidProject/app/build.gradle
 
       - name: Build APK
         working-directory: project/DualColorAI_V8.1_AndroidProject
@@ -36,3 +47,4 @@ jobs:
         with:
           name: dualcolor-ai-v8.1-debug-apk
           path: project/DualColorAI_V8.1_AndroidProject/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
