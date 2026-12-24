@@ -39,3 +39,5 @@
 模型注数按钮字符串模板修复已扩展为全局替换，继续运行完整 Android 编译与测试。
 
 CI 流水线脚本已重建，重新执行 Android 单元测试和 Debug APK 编译。
+
+CI 现在使用独立、可复查的 scripts/patch_android_sources.py 修复首轮编译发现的 Kotlin 字符串模板和 Room DAO 缺失方法，然后重新运行测试。
