@@ -1,0 +1,62 @@
+name: DUAL AI V1.0 Android Build
+
+on:
+  push:
+    branches: ["dual-v1.0-rebuild"]
+    paths:
+      - "DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip"
+      - ".github/workflows/build-dual-v1.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Extract the clean DUAL V1.0 source archive
+        run: |
+          mkdir -p dual_source
+          unzip -q "DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip" -d dual_source
+          test -f "dual_source/DUAL_AI_V1.0_Android/settings.gradle.kts"
+          test -f "dual_source/DUAL_AI_V1.0_Android/app/build.gradle.kts"
+
+      - name: Run Android unit tests
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Build universal debug APK
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Upload APK and test reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: dual-ai-v1.0-alpha02-debug-apk
+          path: |
+            dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
+            dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: error
+          retention-days: 14
