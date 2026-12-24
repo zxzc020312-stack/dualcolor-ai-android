@@ -16,48 +16,44 @@ jobs:
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-
-      - name: Run lottery logic smoke tests
+      - name: Unpack source and apply purchase-record compatibility fix
         run: |
           mkdir -p source
           unzip -q "双彩AI_V8.2.3_第三阶段_安卓工程源码.zip" -d source
-          cd source/DualColorAI_V8.2_AndroidProject
+          python scripts/fix_purchase_records_v823.py source/DualColorAI_V8.2_AndroidProject/app/src/main/assets/index.html
+      - name: Run lottery logic and purchase-record regression tests
+        working-directory: source/DualColorAI_V8.2_AndroidProject
+        run: |
           node tests/v82_stage2_smoke_test.js
           node tests/v82_stage3_smoke_test.js
-
+          node tests/purchase_records_regression_test.js
       - name: Install Android SDK
         run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
       - name: Build debug APK
         working-directory: source/DualColorAI_V8.2_AndroidProject
         run: gradle --no-daemon --stacktrace assembleDebug
-
       - name: Verify APK package
         run: |
           APK="source/DualColorAI_V8.2_AndroidProject/app/build/outputs/apk/debug/app-debug.apk"
           test -f "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | head -n 8
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-
       - uses: actions/upload-artifact@v4
         with:
-          name: dualcolor-ai-v8.2.3-stage3-debug-apk
+          name: dualcolor-ai-v8.2.3-purchase-fix-debug-apk
           path: source/DualColorAI_V8.2_AndroidProject/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
