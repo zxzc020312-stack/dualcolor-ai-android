@@ -1,0 +1,35 @@
+# DUAL AI V1.0 云端构建说明
+
+本分支为全新原生 Android DUAL AI V1.0 的构建入口。旧版 V9 工程仅保留在原有分支；本构建工作流从上传的全新源码 ZIP 解压后构建，不把旧版源码当作 V1.0 代码基础。
+
+## 需要上传的唯一文件
+
+将 ChatGPT 提供的文件：
+
+`DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip`
+
+上传到本分支仓库根目录，文件名保持完全一致，然后提交到 `dual-v1.0-rebuild` 分支。
+
+## 自动构建
+
+上传提交后，GitHub Actions 会自动：
+1. 配置 JDK 17 和 Android SDK；
+2. 安装 Android 35 / Build Tools 35；
+3. 使用 Gradle 8.11.1 解压全新工程；
+4. 运行 `:app:testDebugUnitTest`；
+5. 运行 `:app:assembleDebug`；
+6. 上传 Debug APK 和测试报告作为 Actions Artifact。
+
+工作流：`.github/workflows/build-dual-v1.yml`
+
+## 重要说明
+
+- 构建产物是 Debug 测试 APK，不是正式签名发布版。
+- 如果测试或构建失败，先查看 Actions 日志，不要把失败包安装到主力设备。
+- 这条流水线只验证 Android 构建；真实联网、相机 OCR、不同品牌手机仍需真机验收。
+- 不要把签名密钥、密码、彩票购买记录或个人备份提交到仓库。
+
+
+构建流水线修复记录：SDK 许可证接受步骤已调整，避免 sdkmanager 正常提前退出时被 yes 命令的 Broken pipe 误判为失败。
+
+重新触发 V1.0 Android 云端构建。
