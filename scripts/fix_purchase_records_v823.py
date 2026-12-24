@@ -36,5 +36,20 @@ function renderTickets(){
 }'''
 s2, n = re.subn(pattern, replacement, s, count=1)
 if n != 1: raise SystemExit("could not locate renderTickets function")
+# Guard missing draw arrays and distinguish a UI render failure from a network failure.
+s2 = s2.replace("hist.map(r=>r[field].includes(num))", "hist.map(r=>Array.isArray(r?.[field])&&r[field].includes(num))")
+s2 = s2.replace("data.slice(0,10).filter(r=>r[key].includes(num))", "data.slice(0,10).filter(r=>Array.isArray(r?.[key])&&r[key].includes(num))")
+s2 = s2.replace("data.slice(0,30).filter(r=>r[key].includes(num))", "data.slice(0,30).filter(r=>Array.isArray(r?.[key])&&r[key].includes(num))")
+old_render = "const n=mergeDraws(game,parsed);renderAll();$('dataStatus').textContent="
+new_render = "const n=mergeDraws(game,parsed);try{renderAll()}catch(renderError){$('dataStatus').textContent='开奖数据已更新并保存 '+n+' 期，但页面刷新失败：'+renderError.message+'。这不是联网失败。';toast('数据已更新，但页面刷新失败：'+renderError.message);return}$('dataStatus').textContent="
+s2 = s2.replace(old_render, new_render, 1)
+s2 = s2.replace('<title>双彩 AI V8.2 第三阶段研究增强版</title>', '<title>双彩 AI V8.2.4 购买记录与联网异常修复版</title>')
+s2 = s2.replace('V8.2 · 模型挑战赛与组合覆盖优化', 'V8.2.4 · 购买记录与联网异常修复')
+s2 = s2.replace('双彩 AI V8.2 · 区间断区、冷热配比与组合覆盖研究 · 不承诺预测或中奖', '双彩 AI V8.2.4 · 购买记录与联网异常修复 · 不承诺预测或中奖')
 p.write_text(s2, encoding="utf-8")
-print("patched", p)
+gradle_path = p.parents[4] / "app" / "build.gradle"
+gradle = gradle_path.read_text(encoding="utf-8")
+gradle = re.sub(r"versionCode\\s+\\d+", "versionCode 84", gradle, count=1)
+gradle = re.sub(r"versionName\\s+'[^']+'", "versionName '8.2.4'", gradle, count=1)
+gradle_path.write_text(gradle, encoding="utf-8")
+print("patched", p, "and version metadata", gradle_path)
