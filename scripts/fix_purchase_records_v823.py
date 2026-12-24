@@ -49,7 +49,7 @@ s2 = s2.replace('双彩 AI V8.2 · 区间断区、冷热配比与组合覆盖研
 p.write_text(s2, encoding="utf-8")
 gradle_path = p.parents[4] / "app" / "build.gradle"
 gradle = gradle_path.read_text(encoding="utf-8")
-gradle = re.sub(r"versionCode\\s+\\d+", "versionCode 84", gradle, count=1)
-gradle = re.sub(r"versionName\\s+'[^']+'", "versionName '8.2.4'", gradle, count=1)
+gradle = gradle.replace("versionCode 83", "versionCode 84")
+gradle = gradle.replace("versionName '8.2.3'", "versionName '8.2.4'")
 gradle_path.write_text(gradle, encoding="utf-8")
 print("patched", p, "and version metadata", gradle_path)
