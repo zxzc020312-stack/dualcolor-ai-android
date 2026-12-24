@@ -6,6 +6,7 @@ on:
     paths:
       - "DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip"
       - "BUILD_DUAL_V1.md"
+      - "scripts/patch_android_sources.py"
   workflow_dispatch:
 
 permissions:
@@ -49,40 +50,7 @@ jobs:
           test -f "dual_source/DUAL_AI_V1.0_Android/app/build.gradle.kts"
 
       - name: Apply Kotlin fixes found by CI
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          root = Path("dual_source/DUAL_AI_V1.0_Android/app/src/main/java/com/dualai/app")
-          models = root / "ui/screens/ModelsScreen.kt"
-          model_text = models.read_text(encoding="utf-8")
-          model_text = model_text.replace("$value注", chr(36) + "{value}注")
-          models.write_text(model_text, encoding="utf-8")
-          daos = root / "data/local/Daos.kt"
-          dao_text = daos.read_text(encoding="utf-8")
-          if "suspend fun existingCanonicalKeys(game: String, keys: List<String>)" not in dao_text:
-              anchor = "    @Insert(onConflict = OnConflictStrategy.IGNORE)\n    suspend fun insert(ticket: TicketEntity): Long\n"
-              if anchor not in dao_text:
-                  raise SystemExit("TicketDao insert anchor not found")
-              additions = """
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertAll(rows: List<TicketEntity>): List<Long>
-
-    @Query("SELECT canonicalKey FROM tickets WHERE game = :game AND canonicalKey IN (:keys)")
-    suspend fun existingCanonicalKeys(game: String, keys: List<String>): List<String>
-
-    @Query("SELECT COALESCE(SUM(amountFen), 0) FROM tickets WHERE game = :game AND issue = :issue")
-    suspend fun spentForIssue(game: String, issue: String): Long
-
-    @Query("SELECT COALESCE(SUM(amountFen), 0) FROM tickets WHERE createdAt >= :start AND createdAt <= :end")
-    suspend fun spentBetween(start: Long, end: Long): Long
-
-    @Query("DELETE FROM tickets WHERE id = :id")
-    suspend fun deleteById(id: Long)
-"""
-              dao_text = dao_text.replace(anchor, anchor + additions, 1)
-          daos.write_text(dao_text, encoding="utf-8")
-          print("Applied Kotlin fixes.")
-          PY
+        run: python3 scripts/patch_android_sources.py
 
       - name: Run Android unit tests
         working-directory: dual_source/DUAL_AI_V1.0_Android
