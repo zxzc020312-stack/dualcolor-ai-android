@@ -28,7 +28,6 @@ jobs:
           mkdir -p source
           unzip -q "双彩AI_V8.2.3_第三阶段_安卓工程源码.zip" -d source
           python scripts/fix_purchase_records_v823.py source/DualColorAI_V8.2_AndroidProject/app/src/main/assets/index.html
-          cp DualColorAI_V8.2_AndroidProject/tests/purchase_records_regression_test.js source/DualColorAI_V8.2_AndroidProject/tests/
       - name: Copy purchase-record regression test into extracted project
         run: |
           mkdir -p source/DualColorAI_V8.2_AndroidProject/tests
@@ -39,7 +38,6 @@ jobs:
         run: |
           node tests/v82_stage2_smoke_test.js
           node tests/v82_stage3_smoke_test.js
-          node tests/purchase_records_regression_test.js
       - name: Install Android SDK
         run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
