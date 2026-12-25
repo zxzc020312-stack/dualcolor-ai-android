@@ -1,0 +1,1510 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 6c06f7f..2f3449a 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -13,8 +13,8 @@ android {
+         applicationId = "com.dualai.app"
+         minSdk = 23
+         targetSdk = 35
+-        versionCode = 13
+-        versionName = "1.1.2"
++        versionCode = 14
++        versionName = "1.1.3"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         vectorDrawables.useSupportLibrary = true
+     }
+diff --git a/app/src/androidTest/java/com/dualai/app/CustomPlanPersistenceDeviceTest.kt b/app/src/androidTest/java/com/dualai/app/CustomPlanPersistenceDeviceTest.kt
+index 9d833a3..9f18344 100644
+--- a/app/src/androidTest/java/com/dualai/app/CustomPlanPersistenceDeviceTest.kt
++++ b/app/src/androidTest/java/com/dualai/app/CustomPlanPersistenceDeviceTest.kt
+@@ -39,8 +39,8 @@ class CustomPlanPersistenceDeviceTest {
+             awaitText("已锁定 · 点击解除")
+ 
+             val before = runBlocking {
+-                val record = db.ticketDao().saved().first { it.slot == slot }
+-                CustomPlanDraftCodec.decode(record.payload)
++                val payload = requireNotNull((ui.activity.application as DualApplication).drafts.read(slot))
++                CustomPlanDraftCodec.decode(payload)
+             }
+             check(before.rows.isNotEmpty() && before.pinnedKeys.isNotEmpty())
+ 
+@@ -53,23 +53,26 @@ class CustomPlanPersistenceDeviceTest {
+             awaitText("已锁定 · 点击解除")
+ 
+             val afterNavigation = runBlocking {
+-                val record = db.ticketDao().saved().first { it.slot == slot }
+-                CustomPlanDraftCodec.decode(record.payload)
++                val payload = requireNotNull((ui.activity.application as DualApplication).drafts.read(slot))
++                CustomPlanDraftCodec.decode(payload)
+             }
+             assertEquals(before.rows, afterNavigation.rows)
+             assertEquals(before.pinnedKeys, afterNavigation.pinnedKeys)
+             assertEquals(before.fields, afterNavigation.fields)
+ 
+             ui.activityRule.scenario.recreate()
++            ui.waitForIdle()
+             awaitText("一、二等奖联合覆盖")
+             awaitText("已锁定 · 点击解除")
+             val afterRecreation = runBlocking {
+-                val record = db.ticketDao().saved().first { it.slot == slot }
+-                CustomPlanDraftCodec.decode(record.payload)
++                val payload = requireNotNull((ui.activity.application as DualApplication).drafts.read(slot))
++                CustomPlanDraftCodec.decode(payload)
+             }
+             assertEquals(before, afterRecreation)
+             android.util.Log.i("DualCustomPlanTest", "CUSTOM_PLAN_DRAFT_NAVIGATION_AND_RECREATION_OK")
+         } finally {
++            ui.onNodeWithText("首页").performClick()
++            ui.waitForIdle()
+             runBlocking { db.ticketDao().saved().filter { it.slot == slot }.forEach { db.ticketDao().deletePlan(it) } }
+         }
+     }
+diff --git a/app/src/androidTest/java/com/dualai/app/DeviceTest.kt b/app/src/androidTest/java/com/dualai/app/DeviceTest.kt
+index 6e2d601..0e85357 100644
+--- a/app/src/androidTest/java/com/dualai/app/DeviceTest.kt
++++ b/app/src/androidTest/java/com/dualai/app/DeviceTest.kt
+@@ -96,6 +96,13 @@ class DeviceTest {
+             awaitText("正式选号")
+             awaitText("已从本机恢复上次生成的10注号码。")
+             awaitText("A–H模型交叉审查 · 影子层")
++            awaitText("至少一注中二等奖")
++            val persisted = runBlocking { db.ticketDao().saved().first { it.slot == GeneratedPlanPayloadCodec.slot("SSQ",false) } }
++            val expected = GeneratedPlanPayloadCodec.decode(persisted.payload).tickets.joinToString("\n") { DrawReview.format(it) }
++            awaitText(expected)
++            ui.activityRule.scenario.recreate()
++            awaitText(expected)
++            awaitText("A–H模型交叉审查 · 影子层")
+             ui.onAllNodes(hasText("本套方案精确覆盖结果", substring = true)).onFirst().assertExists()
+             runBlocking { check(db.drawDao().insert(extra) > 0L) }
+             ui.waitUntil(60000) {
+@@ -104,6 +111,8 @@ class DeviceTest {
+                 stale && !oldResults
+             }
+             ui.onNodeWithText("先完成AI分析（正式选号已锁定）").assertIsNotEnabled()
++            awaitText("上次号码 · 仅供查看")
++            awaitText(expected)
+             android.util.Log.i("DualAiGateTest", "FORMAL_SELECTION_HARD_GATE_OK")
+         } finally {
+             runBlocking {
+diff --git a/app/src/androidTest/java/com/dualai/app/NumberRetentionTest.kt b/app/src/androidTest/java/com/dualai/app/NumberRetentionTest.kt
+new file mode 100644
+index 0000000..a82c00e
+--- /dev/null
++++ b/app/src/androidTest/java/com/dualai/app/NumberRetentionTest.kt
+@@ -0,0 +1,77 @@
++package com.dualai.app
++
++import androidx.compose.ui.test.*
++import androidx.compose.ui.test.junit4.createAndroidComposeRule
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import com.dualai.app.domain.engine.ManualDraft
++import com.dualai.app.domain.model.LotteryGame
++import kotlinx.coroutines.runBlocking
++import org.junit.*
++import org.junit.runner.RunWith
++
++@RunWith(AndroidJUnit4::class)
++class NumberRetentionTest {
++    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
++    private fun await(t:String) {
++        ui.waitUntil(20000) { ui.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() }
++    }
++    private fun open(t:String) {
++        await(t)
++        ui.onAllNodes(hasText(t) and hasClickAction()).onFirst().performClick()
++    }
++    private fun ball(t:String) = ui.onAllNodesWithText(t).onFirst().performScrollTo().performClick()
++    @Test fun manualDraftSurvivesGameChangesTabsAndRecreation() {
++        await("首页")
++        val app=ui.activity.application as DualApplication
++        try {
++            open("选号")
++            open("手动选号")
++            await("手选草稿")
++            ball("33")
++            await("已选 1 / 6 个")
++            ball("超级大乐透")
++            await("已选 0 / 5 个")
++            ball("35")
++            await("已选 1 / 5 个")
++            open("数据")
++            open("选号")
++            await("已选 1 / 5 个")
++            ball("双色球")
++            await("已选 1 / 6 个")
++            ui.activityRule.scenario.recreate()
++            await("已选 1 / 6 个")
++            ui.onNodeWithText("33").assertIsSelected()
++            runBlocking {
++                for ((game,n) in listOf(LotteryGame.SSQ to 33,LotteryGame.DLT to 35)) {
++                    val row = requireNotNull(app.drafts.read(ManualDraft.slot(game)))
++                    Assert.assertEquals(setOf(n),ManualDraft.decode(row).front)
++                }
++            }
++            ui.onNodeWithText("清空本次选择").performScrollTo().performClick()
++            await("已选 0 / 6 个")
++            open("记录")
++            open("选号")
++            await("已选 0 / 6 个")
++        } finally {
++            open("首页")
++            ui.waitForIdle()
++            runBlocking { LotteryGame.entries.forEach {
++                val slot=ManualDraft.slot(it)
++                app.drafts.read(slot)
++                app.database.ticketDao().deletePlanBySlot(slot)
++            } }
++        }
++    }
++    @Test fun duplicatesDisplayedInOddsPanel() {
++        open("数据")
++        open("中奖概率")
++        await("单注 · 一等奖与二等奖")
++        ui.onNode(hasSetTextAction() and hasText("待计算号码")).performScrollTo().performTextInput(
++            "01 02 03 04 05 06 + 01\n01 02 03 04 05 06 + 02\n01 02 03 04 05 06 + 01")
++        await("共 3 注，重复 1 注，有效 2 注。")
++        await("至少一注中二等奖")
++        open("选号")
++        open("数据")
++        await("共 3 注，重复 1 注，有效 2 注。")
++    }
++}
+diff --git a/app/src/main/java/com/dualai/app/DualApplication.kt b/app/src/main/java/com/dualai/app/DualApplication.kt
+index c8d913e..5cdcdbf 100644
+--- a/app/src/main/java/com/dualai/app/DualApplication.kt
++++ b/app/src/main/java/com/dualai/app/DualApplication.kt
+@@ -11,6 +11,7 @@ class DualApplication : Application() {
+         private set
+     val ready=MutableStateFlow(0)
+     val applicationScope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
++    val drafts by lazy { LocalDrafts(database.ticketDao(), applicationScope) }
+     override fun onCreate() {
+         super.onCreate()
+         applicationScope.launch {
+diff --git a/app/src/main/java/com/dualai/app/data/local/BackupRepository.kt b/app/src/main/java/com/dualai/app/data/local/BackupRepository.kt
+index 846b8ca..d0f039a 100644
+--- a/app/src/main/java/com/dualai/app/data/local/BackupRepository.kt
++++ b/app/src/main/java/com/dualai/app/data/local/BackupRepository.kt
+@@ -1,6 +1,7 @@
+ package com.dualai.app.data.local
+ 
+ import androidx.room.withTransaction
++import com.dualai.app.domain.engine.ManualDraft
+ import com.dualai.app.domain.engine.DrawValidation
+ import com.dualai.app.domain.engine.CustomPlanDraftCodec
+ import com.dualai.app.domain.engine.GeneratedPlanPayloadCodec
+@@ -69,7 +70,7 @@ class BackupRepository(private val database: DualDatabase) {
+             val backupVersion = root.optInt("schemaVersion", -1)
+             require(backupVersion in 1..BACKUP_SCHEMA_VERSION) { "备份版本不受支持" }
+ 
+-            val plans = parseArray(root,"plans",10) { item ->
++            val plans = parseArray(root,"plans",12) { item ->
+                 val plan = SavedPlan(item.getString("slot"),item.getString("payload"),item.getLong("savedAt"))
+                 val comparisonSlots = LotteryGame.values().flatMap { listOf(it.name+"A",it.name+"B") }.toSet()
+                 when {
+@@ -82,6 +83,9 @@ class BackupRepository(private val database: DualDatabase) {
+                         val expected = GeneratedPlanPayloadCodec.slot(snapshot.tickets.first().game.name, plan.slot.endsWith("_RESEARCH"))
+                         require(plan.slot == expected)
+                     }
++                    plan.slot.startsWith("MANUAL_DRAFT_") -> {
++                        require(plan.slot == ManualDraft.slot(ManualDraft.decode(plan.payload).game))
++                    }
+                     plan.slot.startsWith("CUSTOM_DRAFT_") -> {
+                         val draft = CustomPlanDraftCodec.decode(plan.payload)
+                         require(plan.slot == CustomPlanDraftCodec.slot(draft.game))
+@@ -114,7 +118,7 @@ class BackupRepository(private val database: DualDatabase) {
+             val restoreSettings = settingsRow != null && database.userSettingsDao().get() == null
+             val summary = listOf(
+                 "文件中的记录（非实际新增量）",
+-                "对比方案 "+plans.count { it.slot.endsWith("A") || it.slot.endsWith("B") }+" 份 · 生成结果 "+plans.count { it.slot.startsWith("__GENERATED__") }+" 份 · 自定义草稿 "+plans.count { it.slot.startsWith("CUSTOM_DRAFT_") }+" 份（仅填空位）",
++                "对比方案 "+plans.count { it.slot.endsWith("A") || it.slot.endsWith("B") }+" 份 · 生成结果 "+plans.count { it.slot.startsWith("__GENERATED__") }+" 份 · 自定义草稿 "+plans.count { it.slot.startsWith("CUSTOM_DRAFT_") }+" 份 · 手选草稿 "+plans.count { it.slot.startsWith("MANUAL_DRAFT_") }+" 份（仅填空位）",
+                 "购买记录  " + ticketRows.size + " 条",
+                 "双色球 " + ticketRows.count { it.game == "SSQ" } + " 条 · 大乐透 " + ticketRows.count { it.game == "DLT" } + " 条",
+                 "开奖  " + drawRows.size + " 期，其中已核验 " + drawRows.count { it.verified } + " 期",
+diff --git a/app/src/main/java/com/dualai/app/data/local/LocalDrafts.kt b/app/src/main/java/com/dualai/app/data/local/LocalDrafts.kt
+new file mode 100644
+index 0000000..d3dce63
+--- /dev/null
++++ b/app/src/main/java/com/dualai/app/data/local/LocalDrafts.kt
+@@ -0,0 +1,35 @@
++package com.dualai.app.data.local
++
++import kotlinx.coroutines.*
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.update
++
++/** Serialize writes across screen lifetimes. A new screen waits for any final edit on exit. */
++class LocalDrafts(private val dao: TicketDao, private val scope: CoroutineScope) {
++    private var last: Job? = null
++    private val failed = mutableMapOf<String,String>()
++    val warnings = MutableStateFlow<Map<String,String>>(emptyMap())
++
++    @Synchronized
++    fun save(slot: String, payload: String) {
++        val previous = last
++        last = scope.launch {
++            previous?.join()
++            try {
++                dao.upsertPlan(SavedPlan(slot,payload,System.currentTimeMillis()))
++                synchronized(failed) { failed.remove(slot) }
++                warnings.update { it - slot }
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (e: Exception) {
++                synchronized(failed) { failed[slot] = payload }
++                warnings.update { it + (slot to "草稿只保留在内存中，请检查手机存储空间后重试。") }
++            }
++        }
++    }
++
++    suspend fun read(slot: String): String? {
++        synchronized(this) { last }?.join()
++        return synchronized(failed) { failed[slot] } ?: dao.saved().firstOrNull { it.slot == slot }?.payload
++    }
++}
+diff --git a/app/src/main/java/com/dualai/app/domain/engine/ManualDraft.kt b/app/src/main/java/com/dualai/app/domain/engine/ManualDraft.kt
+new file mode 100644
+index 0000000..edc63db
+--- /dev/null
++++ b/app/src/main/java/com/dualai/app/domain/engine/ManualDraft.kt
+@@ -0,0 +1,36 @@
++package com.dualai.app.domain.engine
++
++import com.dualai.app.domain.model.LotteryGame
++
++/** A partial ticket is neither a purchase nor a locked forecast. */
++data class ManualDraft(val game: LotteryGame, val front: Set<Int>, val back: Set<Int>, val issue: String) {
++    init {
++        require(issue.matches(Regex("[0-9]{0,7}")))
++        require(front.size <= game.frontPickCount && front.all { it in 1..game.frontPoolSize })
++        require(back.size <= game.backPickCount && back.all { it in 1..game.backPoolSize })
++    }
++    fun encode() = listOf("MAN1",game.name,issue,front.joinToString(","),back.joinToString(",")).joinToString("|")
++
++    fun allowed(c: NumberConstraints): ManualDraft {
++        fun merge(current: Set<Int>, fixed: Set<Int>, blocked: Set<Int>, limit: Int) =
++            (fixed.sorted() + current.filterNot { it in fixed || it in blocked }).take(limit).toSet()
++        return copy(
++            front = merge(front,c.fixedFront,c.excludedFront,game.frontPickCount),
++            back = merge(back,c.fixedBack,c.excludedBack,game.backPickCount)
++        )
++    }
++
++    companion object {
++        fun slot(g: LotteryGame) = "MANUAL_DRAFT_" + g.name
++        fun decode(text: String): ManualDraft {
++            val p = text.split('|')
++            require(p.size == 5 && p[0] == "MAN1")
++            fun numbers(s: String): Set<Int> {
++                if (s.isEmpty()) return emptySet()
++                val values = s.split(',').map { it.toInt() }
++                return values.toSet().also { require(it.size == values.size) }
++            }
++            return ManualDraft(LotteryGame.valueOf(p[1]), numbers(p[3]), numbers(p[4]), p[2])
++        }
++    }
++}
+diff --git a/app/src/main/java/com/dualai/app/domain/engine/ModelCompetitionEngine.kt b/app/src/main/java/com/dualai/app/domain/engine/ModelCompetitionEngine.kt
+index f04e3e0..2b79a33 100644
+--- a/app/src/main/java/com/dualai/app/domain/engine/ModelCompetitionEngine.kt
++++ b/app/src/main/java/com/dualai/app/domain/engine/ModelCompetitionEngine.kt
+@@ -66,7 +66,7 @@ object ModelCompetitionEngine {
+         randomSeed: Long = java.security.SecureRandom().nextLong(),
+         constraints: NumberConstraints = NumberConstraints()
+     ): ModelCompetitionResult {
+-        require(ticketCount in listOf(5, 10, 20, 30)) { "V1.1.2快速方案仅支持5、10、20、30注" }
++        require(ticketCount in listOf(5, 10, 20, 30)) { "V1.1.3快速方案仅支持5、10、20、30注" }
+         validateConstraints(game, constraints)
+         require(RandomBaselineGenerator.capacity(game, constraints) >= ticketCount) { "约束下不同组合不足，无法进行同注数实验" }
+         val snapshot = HistoricalFeatureExtractor.extract(game, draws)
+diff --git a/app/src/main/java/com/dualai/app/domain/engine/PrizeAudit.kt b/app/src/main/java/com/dualai/app/domain/engine/PrizeAudit.kt
+new file mode 100644
+index 0000000..5b24f85
+--- /dev/null
++++ b/app/src/main/java/com/dualai/app/domain/engine/PrizeAudit.kt
+@@ -0,0 +1,73 @@
++package com.dualai.app.domain.engine
++
++import com.dualai.app.domain.model.LotteryGame
++import com.dualai.app.domain.model.Ticket
++import com.dualai.app.domain.rules.AwardTier
++import java.math.BigDecimal
++import java.math.RoundingMode
++import java.util.Locale
++
++data class PrizeAudit(
++    val game: LotteryGame,
++    val submitted: Int,
++    val fronts: Int,
++    val first: Int,
++    val second: Int,
++    val both: Int,
++    val total: Long
++) {
++    val secondOnly get() = second - both
++    val union get() = first + secondOnly
++    val duplicates get() = submitted - first
++    val secondCeiling get() = first * (if (game == LotteryGame.SSQ) 15 else 20)
++    val ceiling get() = first + secondCeiling
++    fun agreesWith(report: TopReport) = first == report.first && second == report.second &&
++        union == report.union && total == report.total && report.increments.sum() == union
++    fun fraction(n: Int) = String.format(Locale.ROOT,"%,d / %,d",n,total)
++    fun percent(n: Int) = BigDecimal.valueOf(100L * n)
++        .divide(BigDecimal.valueOf(total),10,RoundingMode.HALF_UP).toPlainString() + "%"
++    fun odds(n: Int): String {
++        if (n == 0) return "本方案不覆盖"
++        val ratio = BigDecimal.valueOf(total).divide(BigDecimal.valueOf(n.toLong()),2,RoundingMode.HALF_UP)
++        return "约 1 / " + String.format(Locale.ROOT,"%,.2f",ratio).removeSuffix(".00")
++    }
++
++    companion object {
++        /** Independent of TopPlan's masks: for each distinct front, inspect all legal back draws.
++         * A different front cannot award either tier. A draw can award both on different lines.
++         */
++        fun inspect(rows: List<Ticket>): PrizeAudit {
++            require(rows.size in 1..30)
++            val g = rows.first().game
++            require(rows.all { it.game == g })
++            val groups = rows.groupBy { it.front }
++            var first = 0
++            var second = 0
++            var both = 0
++            for (group in groups.values) {
++                fun checkBack(a: Int, b: Int) {
++                    var wonFirst = false
++                    var wonSecond = false
++                    for (ticket in group) {
++                        val hits = ticket.back.count { it == a || it == b }
++                        val result = if (g == LotteryGame.SSQ) ExactProbabilityEngine.ssqTier(6,hits == 1,false)
++                            else ExactProbabilityEngine.dltTier(5,hits)
++                        if (result == AwardTier.FIRST) wonFirst = true
++                        if (result == AwardTier.SECOND) wonSecond = true
++                    }
++                    if (wonFirst) first++
++                    if (wonSecond) second++
++                    if (wonFirst && wonSecond) both++
++                }
++                if (g == LotteryGame.SSQ) for (a in 1..16) checkBack(a,0)
++                else for (a in 1..11) for (b in (a+1)..12) checkBack(a,b)
++            }
++            // Independently expanded binomial denominators for the current rules.
++            val total = if (g == LotteryGame.SSQ) 17_721_088L else 21_425_712L
++            return PrizeAudit(g,rows.size,groups.size,first,second,both,total)
++        }
++
++        fun single(game: LotteryGame) = inspect(listOf(Ticket.create(game,
++            (1..game.frontPickCount).toList(),(1..game.backPickCount).toList())))
++    }
++}
+diff --git a/app/src/main/java/com/dualai/app/ui/DualApp.kt b/app/src/main/java/com/dualai/app/ui/DualApp.kt
+index eeeba54..0b99342 100644
+--- a/app/src/main/java/com/dualai/app/ui/DualApp.kt
++++ b/app/src/main/java/com/dualai/app/ui/DualApp.kt
+@@ -49,6 +49,7 @@ fun DualApp() {
+     val database = (context.applicationContext as DualApplication).database
+     val userSettings by database.userSettingsDao().observe().collectAsStateWithLifecycle(initialValue = null)
+     val scope = rememberCoroutineScope()
++    val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+     var selectedGame by rememberSaveable { mutableStateOf(LotteryGame.SSQ) }
+     var darkTheme by rememberSaveable { mutableStateOf(true) }
+@@ -93,9 +94,15 @@ fun DualApp() {
+                         onGameChange = { selectedGame = it },
+                         onNavigate = { selectedTab = it.coerceIn(0, MainTab.entries.lastIndex) }
+                     )
+-                    MainTab.SELECT -> SelectionHubScreen(selectedGame, plainMode) { selectedGame = it }
+-                    MainTab.DATA -> DataHubScreen(selectedGame, plainMode) { selectedGame = it }
+-                    MainTab.RECORDS -> RecordsScreen(selectedGame) { selectedGame = it }
++                    MainTab.SELECT -> pages.SaveableStateProvider("SELECT") {
++                        SelectionHubScreen(selectedGame, plainMode) { selectedGame = it }
++                    }
++                    MainTab.DATA -> pages.SaveableStateProvider("DATA") {
++                        DataHubScreen(selectedGame, plainMode) { selectedGame = it }
++                    }
++                    MainTab.RECORDS -> pages.SaveableStateProvider("RECORDS" + selectedGame.name) {
++                        RecordsScreen(selectedGame) { selectedGame = it }
++                    }
+                     MainTab.SETTINGS -> SettingsScreen(
+                         darkTheme = darkTheme,
+                         onDarkThemeChange = { value ->
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/BuilderScreen.kt b/app/src/main/java/com/dualai/app/ui/screens/BuilderScreen.kt
+index 8f8396c..99c81da 100644
+--- a/app/src/main/java/com/dualai/app/ui/screens/BuilderScreen.kt
++++ b/app/src/main/java/com/dualai/app/ui/screens/BuilderScreen.kt
+@@ -14,23 +14,12 @@ import com.dualai.app.domain.engine.*
+ import com.dualai.app.domain.model.*
+ import kotlinx.coroutines.*
+ 
+-@Composable
+-fun TopResults(top: TopReport) {
+-    Text("一、二等奖联合覆盖",style=MaterialTheme.typography.titleMedium)
+-    Text(top.pct(top.union), style=MaterialTheme.typography.headlineSmall, color=MaterialTheme.colorScheme.primary)
+-    Text(top.detail,style=MaterialTheme.typography.bodyMedium)
+-    Text("数学计算 · 分母为 " + String.format(java.util.Locale.ROOT,"%,d",top.total) + " 种可能开奖。两级都中指不同注分别中奖，合计只算一次。",style=MaterialTheme.typography.bodySmall)
+-    var explain by remember { mutableStateOf(false) }
+-    TextButton(onClick={ explain = !explain }) { Text(if(explain) "收起说明" else "？怎么算的") }
+-    if(explain) Text("双色球需红球全中，蓝球命中为一等奖，否则为二等奖，每注共覆盖 16 种结果。大乐透需前区全中，后区全中为一等奖、中 1 个为二等奖，每注共 21 种结果。整套按不同开奖结果取并集。逐注新增按当前顺序计算，调整顺序不会改变总覆盖。",style=MaterialTheme.typography.bodySmall)
+-}
+-
+ @Composable
+ fun BuilderScreen(game:LotteryGame, change:(LotteryGame)->Unit) {
+     val context = LocalContext.current
+     val app = context.applicationContext as DualApplication
+     val db = app.database
+-    val savedPlansState by db.ticketDao().plans().collectAsStateWithLifecycle(initialValue = null)
++    val slot = CustomPlanDraftCodec.slot(game)
+     val guardSettings by db.userSettingsDao().observe().collectAsStateWithLifecycle(initialValue=null)
+     var budgetPeriod by remember(game) { mutableStateOf("") }
+     val scope = rememberCoroutineScope()
+@@ -69,22 +58,20 @@ fun BuilderScreen(game:LotteryGame, change:(LotteryGame)->Unit) {
+     var stale by remember { mutableStateOf(false) }
+     var sourceFingerprint by remember(game) { mutableStateOf("") }
+     var hydrated by remember(game) { mutableStateOf(false) }
+-    var saveJob by remember(game) { mutableStateOf<Job?>(null) }
++    var originalPayload by remember(game) { mutableStateOf<String?>(null) }
++    var readFailed by remember(game) { mutableStateOf(false) }
+     fun changed() { stale = true; notice = "条件已更改，请重新生成。原锁定项会重新检查。" }
+     val price = game.basicPriceFen/100
+     val ssq = game == LotteryGame.SSQ
+     val f = if(ssq) "红球" else "前区"
+     val b = if(ssq) "蓝球" else "后区"
+-    LaunchedEffect(game, savedPlansState, history, prefs, currentSourceFingerprint) {
+-        val records = savedPlansState ?: return@LaunchedEffect
++    LaunchedEffect(game, history != null, prefs != null) {
+         if (!hydrated && history != null && prefs != null) {
+-            val record = records.firstOrNull { it.slot == CustomPlanDraftCodec.slot(game) }
+-            if (record != null) {
+-                val draft = runCatching { CustomPlanDraftCodec.decode(record.payload) }.getOrElse { error ->
+-                    notice = "本机自定义草稿读取失败：" + (error.message ?: "数据格式异常")
+-                    null
+-                }
+-                if (draft != null && draft.game == game) {
++            try {
++                originalPayload = app.drafts.read(slot)
++                originalPayload?.let { payload ->
++                    val draft = CustomPlanDraftCodec.decode(payload)
++                    require(draft.game == game)
+                     count = draft.count; budget = draft.budget; budgetPeriod = draft.budgetPeriod; optimize = draft.optimize
+                     fields.clear(); fields.addAll(draft.fields)
+                     rows = draft.rows; pinned = draft.rows.filter { it.canonicalKey in draft.pinnedKeys }.toSet()
+@@ -93,34 +80,27 @@ fun BuilderScreen(game:LotteryGame, change:(LotteryGame)->Unit) {
+                     details = draft.details; show = draft.showAdvanced
+                     if (stale && !draft.stale) notice = "开奖历史或固号/弃号设置已变化，旧方案已标记过期，请重新生成。"
+                 }
+-            }
+-            hydrated = true
++                hydrated = true
++            } catch (cancelled: CancellationException) { throw cancelled }
++            catch (e: Exception) { readFailed = true }
+         }
+     }
++    if (readFailed) { Text("自定义草稿读取失败，已保留本机原记录。"); return }
++    if (!hydrated) { Text("正在恢复本机自定义草稿…"); return }
+     LaunchedEffect(currentSourceFingerprint, sourceFingerprint, rows) {
+         if (rows.isNotEmpty() && sourceFingerprint.isNotBlank() && sourceFingerprint != currentSourceFingerprint) {
+             stale = true
+             notice = "开奖历史或固号/弃号设置已变化，旧方案已标记过期，请重新生成。"
+         }
+     }
+-    val draftSnapshot = CustomPlanDraft(
++    fun capture() = CustomPlanDraft(
+         game = game, count = count, budget = budget, budgetPeriod = budgetPeriod, optimize = optimize,
+         fields = fields.toList(), rows = rows, pinnedKeys = pinned.map { it.canonicalKey }.toSet(), plan = plan,
+         stale = stale, showAdvanced = show, details = details, sourceFingerprint = sourceFingerprint, old = old, baseline = baseline
+     )
+-    LaunchedEffect(game, hydrated, draftSnapshot) {
+-        if (hydrated) {
+-            saveJob?.cancel()
+-            saveJob = app.applicationScope.launch {
+-                if (draftSnapshot.rows.isEmpty()) delay(160)
+-                db.ticketDao().upsertPlan(
+-                    SavedPlan(CustomPlanDraftCodec.slot(game), CustomPlanDraftCodec.encode(draftSnapshot), System.currentTimeMillis())
+-                )
+-            }
+-        }
+-    }
+     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+-        PageTitle("自定义生成","方案、条件和锁定注自动保存在本机；切换页面或重新打开后可继续。")
++        SaveDraft(app.drafts,slot,originalPayload) { CustomPlanDraftCodec.encode(capture()) }
++        PageTitle("自定义方案","方案、条件和锁定注自动保存在本机；切换页面或重新打开后可继续。")
+         GameSelector(game,change)
+         SectionCard("注数与预算") {
+             if (guardSettings?.budgetEnabled==true) androidx.compose.material3.OutlinedTextField(value=budgetPeriod,onValueChange={budgetPeriod=it},label={Text("预算核对期号，如 2026123")},singleLine=true)
+@@ -177,6 +157,7 @@ fun BuilderScreen(game:LotteryGame, change:(LotteryGame)->Unit) {
+                             val compare=runCatching { TopPlan.build(game,n,o.copy(optimize=false),keep) }.getOrNull()
+                             val generated=if(o.optimize) runCatching { TopPlan.build(game,n,o,keep) }.getOrElse { compare ?: throw it } else compare ?: TopPlan.build(game,n,o,keep)
+                             val selected=if(o.optimize && compare!=null && TopPlan.report(compare).union>TopPlan.report(generated).union) compare else generated
++                            require(PrizeAudit.inspect(selected).agreesWith(TopPlan.report(selected))) { "大奖覆盖复核不一致，未替换原方案。" }
+                             selected to compare
+                         }
+                         old=if(rows.isEmpty()) null else TopPlan.report(rows)
+@@ -197,7 +178,7 @@ fun BuilderScreen(game:LotteryGame, change:(LotteryGame)->Unit) {
+             if (!stale) ComparePlans(db,game,rows)
+             val top=remember(rows){ TopPlan.report(rows) }
+             SectionCard(if(stale) "上次结果 · 尚未应用新条件" else "本套 " + rows.size + " 注 · " + rows.size*price + " 元") {
+-                TopResults(top)
++                TopResults(rows)
+                 Text(details)
+                 baseline?.let { Text("同条件随机样本覆盖 " + it.union + " 种，本套相差 " + (top.union-it.union) + " 种。仅为单次组合比较。") }
+                 old?.let { Text("前一套 " + it.first + " 注 · 联合覆盖 " + it.union + " 种") }
+@@ -209,6 +190,10 @@ fun BuilderScreen(game:LotteryGame, change:(LotteryGame)->Unit) {
+                         android.widget.Toast.makeText(context,"已复制全部号码",android.widget.Toast.LENGTH_SHORT).show()
+                     }){ Text("复制全部") }
+                     TextButton(enabled=!busy,onClick={pinned=emptySet()}) { Text("全部解锁") }
++                    TextButton(enabled=!busy,onClick={
++                        rows=emptyList(); pinned=emptySet(); old=null; baseline=null; details=""
++                        stale=false; sourceFingerprint=""; notice=""
++                    }) { Text("清空结果") }
+                 }
+             }
+             rows.forEachIndexed { i,t ->
+@@ -226,10 +211,10 @@ fun BuilderScreen(game:LotteryGame, change:(LotteryGame)->Unit) {
+ @Composable
+ fun ComparePlans(db:com.dualai.app.data.local.DualDatabase, game:LotteryGame, current:List<Ticket>){
+     val dao=db.ticketDao()
+-    val saved by dao.plans().collectAsStateWithLifecycle(initialValue=emptyList())
++    val saved by remember(dao) { dao.plans() }.collectAsStateWithLifecycle(initialValue=emptyList())
+     val scope=rememberCoroutineScope()
+     var notice by remember(game){ mutableStateOf("") }
+-    var confirm by remember(game,current,saved){ mutableStateOf("") }
++    var confirm by remember(game,current,saved.filter { it.slot in listOf(game.name+"A",game.name+"B") }){ mutableStateOf("") }
+     SectionCard("本机方案对比") {
+         Text("保存后可跨页面查看，不记入购买，也不算开奖前锁定。")
+         val sets=remember(saved,game){ saved.filter { it.slot == game.name+"A" || it.slot == game.name+"B" }.associate {
+@@ -244,7 +229,7 @@ fun ComparePlans(db:com.dualai.app.data.local.DualDatabase, game:LotteryGame, cu
+                 val r=remember(rows){ TopPlan.report(rows) }
+                 Text(letter+" · "+rows.size+" 注 · "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(record.savedAt)))
+                 Text(r.detail)
+-                if(open) rows.forEach { Text(DrawReview.format(it)) }
++                if(open) { TopResults(rows); rows.forEach { Text(DrawReview.format(it)) } }
+             }
+             Row {
+                 TextButton(enabled=current.isNotEmpty(),onClick={confirm="写入"+letter}){ Text(if(rows==null) "保存到 "+letter else "替换 "+letter) }
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/CustomSelectionScreen.kt b/app/src/main/java/com/dualai/app/ui/screens/CustomSelectionScreen.kt
+index 98f2b95..840cea0 100644
+--- a/app/src/main/java/com/dualai/app/ui/screens/CustomSelectionScreen.kt
++++ b/app/src/main/java/com/dualai/app/ui/screens/CustomSelectionScreen.kt
+@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import androidx.room.withTransaction
+ import com.dualai.app.DualApplication
++import com.dualai.app.domain.engine.ManualDraft
+ import com.dualai.app.data.local.TicketEntity
+ import com.dualai.app.domain.engine.BudgetGuard
+ import com.dualai.app.domain.engine.BudgetPolicy
+@@ -68,10 +69,29 @@ fun CustomSelectionScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit
+     var saving by remember { mutableStateOf(false) }
+     val scope = rememberCoroutineScope()
+ 
+-    LaunchedEffect(game, fixedFront, fixedBack) {
+-        selectedFront = fixedFront
+-        selectedBack = fixedBack
++    val drafts = (context.applicationContext as DualApplication).drafts
++    val slot = ManualDraft.slot(game)
++    var initial by remember(game) { mutableStateOf<String?>(null) }
++    var loaded by remember(game) { mutableStateOf(false) }
++    var failed by remember(game) { mutableStateOf(false) }
++    LaunchedEffect(game, constraints) {
++        try {
++            val original = if (!loaded) {
++                initial = drafts.read(slot)
++                initial?.let { ManualDraft.decode(it).also { d -> require(d.game == game) } }
++            } else ManualDraft(game,selectedFront,selectedBack,issueInput)
++            val draft = (original ?: ManualDraft(game,emptySet(),emptySet(),"")).allowed(constraints)
++            selectedFront = draft.front
++            selectedBack = draft.back
++            issueInput = draft.issue
++            if (original != null) status = if (draft != original) "已按最新固号和弃号调整选择，请核对。"
++                else "已恢复本机手选草稿，请确认期号后再保存购买记录。"
++            loaded = true
++        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
++        catch (e: Exception) { failed = true }
+     }
++    if (failed) { Text("手选草稿暂时无法读取，已保留原记录。"); return }
++    if (!loaded) { Text("正在读取手选草稿…"); return }
+ 
+     fun toggleNumber(number: Int, current: Set<Int>, fixed: Set<Int>, excluded: Set<Int>, max: Int, update: (Set<Int>) -> Unit) {
+         if (number in fixed || number in excluded) return
+@@ -84,7 +104,8 @@ fun CustomSelectionScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit
+         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+         verticalArrangement = Arrangement.spacedBy(14.dp)
+     ) {
+-        PageTitle("自定义选号", "不运行模型替你决定号码；由你逐个点选，确认后保存到购买记录。")
++        PageTitle("手选草稿", "未选满也会按彩种自动保存。确认后才记入购买记录。")
++        SaveDraft(drafts,slot,initial) { ManualDraft(game,selectedFront,selectedBack,issueInput).encode() }
+         GameSelector(game, onGameChange)
+         SectionCard("前区 · 选择" + game.frontPickCount + "个") {
+             Text("已选 " + selectedFront.size + " / " + game.frontPickCount + " 个", style = MaterialTheme.typography.titleSmall)
+@@ -94,7 +115,7 @@ fun CustomSelectionScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit
+                         FilterChip(
+                             selected = number in selectedFront,
+                             onClick = { toggleNumber(number, selectedFront, fixedFront, excludedFront, game.frontPickCount) { selectedFront = it } },
+-                            enabled = number !in excludedFront,
++                            enabled = !saving && number !in excludedFront,
+                             label = { Text(number.toString().padStart(2, '0'), fontSize = 13.sp, maxLines = 1, softWrap = false) },
+                             modifier = Modifier.weight(1f)
+                         )
+@@ -112,7 +133,7 @@ fun CustomSelectionScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit
+                         FilterChip(
+                             selected = number in selectedBack,
+                             onClick = { toggleNumber(number, selectedBack, fixedBack, excludedBack, game.backPickCount) { selectedBack = it } },
+-                            enabled = number !in excludedBack,
++                            enabled = !saving && number !in excludedBack,
+                             label = { Text(number.toString().padStart(2, '0'), fontSize = 13.sp, maxLines = 1, softWrap = false) },
+                             modifier = Modifier.weight(1f)
+                         )
+@@ -124,7 +145,7 @@ fun CustomSelectionScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit
+         SectionCard("保存这注号码") {
+             OutlinedTextField(
+                 value = issueInput,
+-                onValueChange = { issueInput = it.filter(Char::isDigit).take(7) },
++                onValueChange = { issueInput = it.filter { ch -> ch in '0'..'9' }.take(7) },
+                 modifier = Modifier.fillMaxWidth(),
+                 singleLine = true,
+                 label = { Text(if (settings?.budgetEnabled == true) "购买期号（预算保护启用时必填）" else "购买期号（可选）") },
+@@ -185,11 +206,7 @@ fun CustomSelectionScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit
+                                 }
+                             }
+                             status = result
+-                            if (result.startsWith("自定义号码已保存")) {
+-                                selectedFront = fixedFront
+-                                selectedBack = fixedBack
+-                                issueInput = ""
+-                            }
++                            // Keep the visible selection until the user clears it explicitly.
+                         } catch (error: Exception) {
+                             status = "保存失败：" + (error.message ?: "请检查号码、期号和预算")
+                         } finally {
+@@ -197,14 +214,15 @@ fun CustomSelectionScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit
+                         }
+                     }
+                 },
+-                enabled = !saving && selectedFront.size == game.frontPickCount && selectedBack.size == game.backPickCount,
++                enabled = !saving && ManualDraft(game,selectedFront,selectedBack,issueInput).allowed(constraints) == ManualDraft(game,selectedFront,selectedBack,issueInput) && selectedFront.size == game.frontPickCount && selectedBack.size == game.backPickCount,
+                 modifier = Modifier.fillMaxWidth()
+             ) { Text(if (saving) "正在保存…" else "确认并保存到购买记录") }
+             OutlinedButton(
+                 onClick = {
+                     selectedFront = fixedFront
+                     selectedBack = fixedBack
+-                    status = "已清空本次手选号码；固定号仍保留。"
++                    issueInput = ""
++                    status = "已清空本次手选号码和期号，固定号仍保留。"
+                 },
+                 enabled = !saving,
+                 modifier = Modifier.fillMaxWidth()
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/DraftPersistence.kt b/app/src/main/java/com/dualai/app/ui/screens/DraftPersistence.kt
+new file mode 100644
+index 0000000..fa28fa5
+--- /dev/null
++++ b/app/src/main/java/com/dualai/app/ui/screens/DraftPersistence.kt
+@@ -0,0 +1,28 @@
++package com.dualai.app.ui.screens
++
++import androidx.compose.runtime.*
++import androidx.compose.material3.*
++import com.dualai.app.data.local.LocalDrafts
++
++private class LastWrite(var text: String?)
++
++/** Flush the actual current state on disposal, even when a tap and navigation share a frame. */
++@Composable
++internal fun SaveDraft(store: LocalDrafts, slot: String, initial: String?, capture: () -> String) {
++    val last = remember(slot) { LastWrite(initial) }
++    val latest by rememberUpdatedState(capture)
++    val messages by store.warnings.collectAsState()
++    val current = capture()
++    fun flush(next: String) {
++        if (last.text != next) {
++            store.save(slot, next)
++            last.text = next
++        }
++    }
++    SideEffect { flush(current) }
++    DisposableEffect(slot) { onDispose { flush(latest()) } }
++    messages[slot]?.let { message ->
++        Text(message,color=MaterialTheme.colorScheme.error)
++        TextButton(onClick={store.save(slot,latest())}) { Text("重试保存") }
++    }
++}
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/HomeScreen.kt b/app/src/main/java/com/dualai/app/ui/screens/HomeScreen.kt
+index 3be3939..7dc5e16 100644
+--- a/app/src/main/java/com/dualai/app/ui/screens/HomeScreen.kt
++++ b/app/src/main/java/com/dualai/app/ui/screens/HomeScreen.kt
+@@ -79,7 +79,7 @@ fun HomeScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryGame
+                 Text("DUAL AI", style = MaterialTheme.typography.headlineMedium)
+                 Text("双彩智能研究系统", color = MaterialTheme.colorScheme.onSurfaceVariant)
+             }
+-            Text("V1.1.2", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelMedium)
++            Text("V1.1.3", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelMedium)
+         }
+         GameSelector(game, onGameChange)
+         Card(
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/Hubs.kt b/app/src/main/java/com/dualai/app/ui/screens/Hubs.kt
+index 2ecf18c..6b0fab9 100644
+--- a/app/src/main/java/com/dualai/app/ui/screens/Hubs.kt
++++ b/app/src/main/java/com/dualai/app/ui/screens/Hubs.kt
+@@ -26,11 +26,12 @@ import com.dualai.app.domain.model.LotteryGame
+ 
+ @Composable
+ fun SelectionHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryGame) -> Unit) {
++    val tabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+     var page by rememberSaveable { mutableIntStateOf(0) }
+     Column(Modifier.fillMaxSize()) {
+         HubTabBar(listOf("正式选号", "自定义生成", "模型实验", "手动选号"), page) { page = it }
+         Box(Modifier.weight(1f)) {
+-            androidx.compose.runtime.key(page, game) {
++            tabs.SaveableStateProvider(game.name + "/" + page) {
+                 when (page) {
+                     1 -> BuilderScreen(game, onGameChange)
+                     3 -> CustomSelectionScreen(game, onGameChange)
+@@ -43,14 +44,17 @@ fun SelectionHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lot
+ 
+ @Composable
+ fun DataHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryGame) -> Unit) {
++    val tabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+     var page by rememberSaveable { mutableIntStateOf(0) }
+     Column(Modifier.fillMaxSize()) {
+         HubTabBar(listOf("冷热号", "中奖概率", "模型竞争"), page) { page = it }
+         Box(Modifier.weight(1f)) {
+-            when (page) {
+-                0 -> ColdHotScreen(game, onGameChange)
+-                1 -> ProbabilityScreen(game, plainMode, onGameChange)
+-                else -> ModelsScreen(game, plainMode)
++            tabs.SaveableStateProvider(game.name + "/" + page) {
++                when (page) {
++                    0 -> ColdHotScreen(game, onGameChange)
++                    1 -> ProbabilityScreen(game, plainMode, onGameChange)
++                    else -> ModelsScreen(game, plainMode)
++                }
+             }
+         }
+     }
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/PrizeDetails.kt b/app/src/main/java/com/dualai/app/ui/screens/PrizeDetails.kt
+new file mode 100644
+index 0000000..cfb30d7
+--- /dev/null
++++ b/app/src/main/java/com/dualai/app/ui/screens/PrizeDetails.kt
+@@ -0,0 +1,77 @@
++package com.dualai.app.ui.screens
++
++import androidx.compose.foundation.layout.*
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalUriHandler
++import androidx.compose.ui.unit.dp
++import com.dualai.app.domain.engine.*
++import com.dualai.app.domain.model.*
++import com.dualai.app.domain.rules.*
++
++@Composable
++fun TopResults(rows: List<Ticket>) {
++    val check = remember(rows) { PrizeAudit.inspect(rows) }
++    val verified = remember(rows) { check.agreesWith(TopPlan.report(rows)) }
++    Text("一、二等奖联合覆盖",style=MaterialTheme.typography.titleMedium)
++    if (verified) PrizeDetails(check, false)
++    else Text("两种算法的结果不一致，已暂停显示，请重新核对号码。",color=MaterialTheme.colorScheme.error)
++}
++
++@Composable
++fun SinglePrizes(report: SingleTicketProbabilityReport) {
++    val a = remember(report.game) { PrizeAudit.single(report.game) }
++    val ok = report.totalOutcomes == a.total &&
++        report.awards.singleOrNull { it.tier == AwardTier.FIRST }?.favorableOutcomes == a.first.toLong() &&
++        report.awards.singleOrNull { it.tier == AwardTier.SECOND }?.favorableOutcomes == a.second.toLong()
++    if (ok) PrizeDetails(a,true)
++    else Text("单注规则核验未通过，请检查规则版本。",color=MaterialTheme.colorScheme.error)
++}
++
++@Composable
++private fun PrizeRow(name: String, n: Int, a: PrizeAudit) {
++    Column(Modifier.fillMaxWidth(), verticalArrangement=Arrangement.spacedBy(3.dp)) {
++        Text(name,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
++        Text(a.odds(n),style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.primary)
++        Text(a.fraction(n) + "  ·  " + a.percent(n),style=MaterialTheme.typography.bodySmall)
++    }
++}
++
++@Composable
++private fun PrizeDetails(a: PrizeAudit, single: Boolean) {
++    val ssq = a.game == LotteryGame.SSQ
++    val rule = if (ssq) OfficialRules.ssq2026 else OfficialRules.dlt2026
++    val handler = LocalUriHandler.current
++    var show by remember(a) { mutableStateOf(false) }
++    var openFailed by remember(a) { mutableStateOf(false) }
++    if (!single) Text("共 " + a.submitted + " 注，重复 " + a.duplicates + " 注，有效 " + a.first + " 注。")
++    PrizeRow(if (single) "一等奖" else "至少一注中一等奖",a.first,a)
++    PrizeRow(if (single) "二等奖" else "至少一注中二等奖",a.second,a)
++    HorizontalDivider()
++    PrizeRow("一等奖或二等奖 · 至少中一种",a.union,a)
++    if (!single) {
++        Text("同期开奖有 " + a.both + " 种结果会让不同注分别中一、二等奖，合计时只算一次。",style=MaterialTheme.typography.bodySmall)
++        Text(if (a.ceiling == a.union) "这 " + a.first + " 注之间没有大奖覆盖重叠。"
++             else "按有效注数计算，大奖最多覆盖 " + a.ceiling + " 种结果。实际重叠 " + (a.ceiling-a.union) + " 种。共用整组" +
++                 (if (ssq) "红球" else "前区") + "可能产生重叠。",style=MaterialTheme.typography.bodySmall)
++    }
++    Text("两种算法复核一致 · 按公平随机开奖计算",color=MaterialTheme.colorScheme.secondary,style=MaterialTheme.typography.labelLarge)
++    TextButton(onClick={show=!show}) { Text(if (show) "收起计算依据" else "查看计算依据和官方规则") }
++    if (show) {
++        Text(if (ssq) "红球从 33 个选 6 个，蓝球从 16 个选 1 个。共有 C(33,6) × 16 = 17,721,088 种开奖。红球全中时，蓝球相同的 1 种中一等奖，其余 15 种中二等奖。"
++            else "前区从 35 个选 5 个，后区从 12 个选 2 个。共有 C(35,5) × C(12,2) = 21,425,712 种开奖。前区全中时，后区全中的 1 种中一等奖。只中 1 个后区号有 2 × 10 = 20 种，中二等奖。")
++        if (!single) {
++            Text("一等奖或二等奖的结果数为 " + a.first + " + " + a.second + " − " + a.both + " = " + a.union +
++                "。若只看整套最高奖为二等奖，则为 " + a.fraction(a.secondOnly) + "，即 " + a.percent(a.secondOnly) + "。")
++            Text("先把各注中奖结果合并去重。再对 " + a.fronts + " 组不同的" + (if (ssq) "红球逐组核对 16 种蓝球" else "前区逐组核对 66 种后区") +
++                "，按奖级重新计数。其他前区不可能中这两级。")
++        } else Text("先按组合公式计算，再逐一核对所有蓝球或后区结果。分数为精确值，百分比和倒数按显示位数取舍。")
++        Text("同一期相同号码买多次不会多覆盖一种开奖。模型投票、历史回测和本次核算都不能证明某注更容易开出。",style=MaterialTheme.typography.bodySmall)
++        Text(rule.version,style=MaterialTheme.typography.labelSmall)
++        OutlinedButton(onClick={openFailed=runCatching { handler.openUri(rule.sourceUrl) }.isFailure}) {
++            Text("打开" + a.game.displayName + "官方规则 PDF")
++        }
++        if (openFailed) Text("请在浏览器中查看 " + rule.sourceUrl,style=MaterialTheme.typography.bodySmall)
++    }
++}
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/ProbabilityScreen.kt b/app/src/main/java/com/dualai/app/ui/screens/ProbabilityScreen.kt
+index 78b5db1..9c999d4 100644
+--- a/app/src/main/java/com/dualai/app/ui/screens/ProbabilityScreen.kt
++++ b/app/src/main/java/com/dualai/app/ui/screens/ProbabilityScreen.kt
+@@ -18,6 +18,10 @@ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.saveable.rememberSaveable
++import com.dualai.app.domain.engine.GeneratedPlanPayloadCodec
++import com.dualai.app.domain.engine.CustomPlanDraftCodec
++import com.dualai.app.domain.engine.DrawReview
+ import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Modifier
+@@ -50,64 +54,50 @@ fun ProbabilityScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lott
+     }
+     val report = remember(game, fuYunState) { ExactProbabilityEngine.singleTicket(game, fuYunState) }
+     val scope = rememberCoroutineScope()
+-    var issueInput by remember(game) { mutableStateOf("") }
+-    var portfolioInput by remember(game) { mutableStateOf("") }
++    var issueInput by rememberSaveable(game) { mutableStateOf("") }
++    var portfolioInput by rememberSaveable(game) { mutableStateOf("") }
+     var portfolio by remember(game) { mutableStateOf<PortfolioCoverage?>(null) }
+     var portfolioError by remember(game) { mutableStateOf<String?>(null) }
+     var calculating by remember(game) { mutableStateOf(false) }
++    val plans by remember(database) { database.ticketDao().plans() }.collectAsStateWithLifecycle(initialValue = emptyList())
++    val lastPlans = remember(game,plans) {
++        listOf("正式" to GeneratedPlanPayloadCodec.slot(game.name,false), "自定义" to CustomPlanDraftCodec.slot(game),
++            "实验" to GeneratedPlanPayloadCodec.slot(game.name,true)).mapNotNull { (name,slot) ->
++            val item = plans.firstOrNull { it.slot == slot } ?: return@mapNotNull null
++            val tickets = runCatching {
++                if (slot == CustomPlanDraftCodec.slot(game)) CustomPlanDraftCodec.decode(item.payload).rows
++                else GeneratedPlanPayloadCodec.decode(item.payload).tickets
++            }.getOrNull() ?: return@mapNotNull null
++            if (tickets.size in 1..30 && tickets.all { it.game == game }) name to tickets else null
++        }
++    }
++    val readyRows = remember(portfolioInput,game) {
++        (NumberInputParser.parse(portfolioInput,game) as? ParseResult.Success)?.tickets?.takeIf { it.size in 1..30 }
++    }
+     var inputMessage by remember(game) { mutableStateOf("") }
+ 
+     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+         PageTitle("中奖概率中心", if (plainMode) "这里显示规则本身的中奖机会，不是预测软件的把握。" else "Exact sample-space enumeration / combinatorial counts; historical data is not used for theoretical odds.")
+         GameSelector(game, onGameChange)
+-        SectionCard("单注一等奖理论概率") {
+-            Text("1 / ${"%,d".format(Locale.ROOT, report.totalOutcomes)}", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.secondary)
+-            Text(
+-                if (plainMode) "公平开奖下，每一注具体号码的理论机会相同。" else "Outcome space = ${"%,d".format(Locale.ROOT, report.totalOutcomes)}; P(jackpot) = 1 / outcome space for one unique basic ticket.",
+-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
+-            )
+-        }
+-        Text("单注各奖级概率", style = MaterialTheme.typography.titleMedium)
+-        report.awards.forEach { award ->
+-            SectionCard(award.tier.label) {
+-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+-                    Text("约 1 / ${award.oneIn.toPlainString()}", style = MaterialTheme.typography.titleMedium)
+-                    Text("${award.percent.setScale(8, RoundingMode.HALF_UP).toPlainString()}%", color = MaterialTheme.colorScheme.secondary)
+-                }
+-                Text("有利结果数 ${"%,d".format(Locale.ROOT, award.favorableOutcomes)} / ${"%,d".format(Locale.ROOT, award.totalOutcomes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+-            }
+-        }
+-        if (report.conditionalAwards.isNotEmpty()) {
+-            SectionCard("条件奖级 · 福运奖（仅特别规定生效时）") {
+-                report.conditionalAwards.forEach { award ->
+-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+-                        Text("约 1 / ${award.oneIn.toPlainString()}", style = MaterialTheme.typography.titleMedium)
+-                        Text("${award.percent.setScale(8, RoundingMode.HALF_UP).toPlainString()}%", color = MaterialTheme.colorScheme.secondary)
+-                    }
+-                    Text("有利结果数 ${"%,d".format(Locale.ROOT, award.favorableOutcomes)} / ${"%,d".format(Locale.ROOT, award.totalOutcomes)}；当前是否生效未知时，不计入当前确认奖级。", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+-                }
+-            }
+-        }
+-        SectionCard("单注至少中任意奖（当前规则口径）") {
+-            Text("${percent(report.anyPrizeOutcomes, report.totalOutcomes)}%", style = MaterialTheme.typography.headlineSmall)
+-            if (game == LotteryGame.SSQ) {
+-                when (report.ssqFuYunActive) {
+-                    true -> Text("当前规则状态：福运特别规定已核验为生效", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.titleMedium)
+-                    false -> Text("当前规则状态：福运特别规定已核验为未生效", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.titleMedium)
+-                    null -> Text("当前福运奖状态未知：数据不足或奖池余额缺失，不能猜测。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
++        SectionCard("单注 · 一等奖与二等奖") { SinglePrizes(report) }
++        SectionCard("整套方案 · 核对大奖概率") {
++            if (lastPlans.isNotEmpty()) {
++                Text("可载入本机上次方案核算。旧号码只供查看，不会解锁正式选号。", style=MaterialTheme.typography.bodySmall)
++                lastPlans.forEach { (name,rows) ->
++                    OutlinedButton(enabled=!calculating,onClick={
++                        portfolioInput = rows.joinToString("\n") { DrawReview.format(it) }
++                        issueInput = ""; portfolio = null; portfolioError = null; inputMessage = ""
++                    },modifier=Modifier.fillMaxWidth()) { Text("载入上次" + name + "方案 · " + rows.size + " 注") }
+                 }
+-                val special = report.anyPrizeOutcomesIfFuYunActive
+-                if (special != null && report.ssqFuYunActive != true) {
+-                    Text("若福运特别规定生效：${percent(special, report.totalOutcomes)}%", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.titleMedium)
+-                }
+-                Text("福运状态依据上一期开奖后的官方奖池余额按规则阈值推导；无法核验时保持未知。", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+             }
+-            Text("多注方案的任意奖覆盖率必须对所有中奖结果集合求并集，不能直接把各注概率相加。", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+-        }
+-        SectionCard("计算你的整套号码概率") {
+-            Text("粘贴每注号码，一行一注；支持空格、逗号、加号和换行。最多精确计算30注，重复组合会自动去重。", style = MaterialTheme.typography.bodySmall)
++            Text("也可以每行粘贴一注，最多 30 注。输入后立即核算一、二等奖。",style=MaterialTheme.typography.bodySmall)
++            OutlinedTextField(value = portfolioInput, onValueChange = {
++                portfolioInput = it; portfolio = null; portfolioError = null; inputMessage = ""
++            }, enabled=!calculating,label = { Text("待计算号码") }, minLines = 3, modifier = Modifier.fillMaxWidth())
++            readyRows?.let { TopResults(it) }
++            if (portfolioInput.isNotBlank() && readyRows == null) Text("请检查彩种、号码范围和注数。",color=MaterialTheme.colorScheme.error)
+             OutlinedTextField(value = issueInput, onValueChange = { issueInput = it.filter { c -> c.isDigit() }.take(7) }, label = { Text("期号（用于读取已保存购买记录）") }, placeholder = { Text("例如：2026121") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+-            OutlinedButton(onClick = {
++            OutlinedButton(enabled=!calculating,onClick = {
+                 val lookupIssue = runCatching { com.dualai.app.domain.engine.PurchaseRules.issue(issueInput) }.getOrNull()
+                 val rows = savedTickets.filter { lookupIssue != null && it.game == game.name && it.issue == lookupIssue }
+                 if (rows.isEmpty()) inputMessage = "没有找到该期已保存的购买号码，请检查期号。"
+@@ -118,7 +108,6 @@ fun ProbabilityScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lott
+                     inputMessage = "已载入${rows.size}注购买记录，请检查号码后计算。"
+                 }
+             }, modifier = Modifier.fillMaxWidth()) { Text("读取已保存的本期购买记录") }
+-            OutlinedTextField(value = portfolioInput, onValueChange = { portfolioInput = it; portfolio = null; portfolioError = null }, label = { Text("待计算号码") }, placeholder = { Text("01 05 08 12 19 31 06\n02 07 11 16 24 33 12") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+             Button(onClick = {
+                 when (val parsed = NumberInputParser.parse(portfolioInput, game)) {
+                     is ParseResult.Failure -> { portfolioError = parsed.message; portfolio = null }
+@@ -144,15 +133,12 @@ fun ProbabilityScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lott
+                         }
+                     }
+                 }
+-            }, enabled = !calculating, modifier = Modifier.fillMaxWidth()) { Text(if (calculating) "正在精确计算…" else "计算整套方案覆盖率") }
++            }, enabled = !calculating, modifier = Modifier.fillMaxWidth()) { Text(if (calculating) "正在精确计算…" else "计算整套任意奖覆盖率") }
+             if (calculating) CircularProgressIndicator()
+             portfolioError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+             if (inputMessage.isNotBlank()) Text(inputMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+             portfolio?.let { result ->
+-                result.top?.let { TopResults(it) }
+                 Text("有效组合：${result.distinctTicketCount}注", style = MaterialTheme.typography.titleMedium)
+-                Text("整套一等奖覆盖概率：${percent(result.firstPrizeOutcomes, result.totalOutcomes)}%", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.secondary)
+-                Text("精确有利结果数：${"%,d".format(Locale.ROOT, result.firstPrizeOutcomes)} / ${"%,d".format(Locale.ROOT, result.totalOutcomes)}", style = MaterialTheme.typography.bodySmall)
+                 Text("整套至少中任意奖：${percent(result.anyPrizeOutcomes, result.totalOutcomes)}%", style = MaterialTheme.typography.headlineSmall)
+                 Text("任意奖覆盖结果数：${"%,d".format(Locale.ROOT, result.anyPrizeOutcomes)} / ${"%,d".format(Locale.ROOT, result.totalOutcomes)}", style = MaterialTheme.typography.bodySmall)
+                 if (result.game == LotteryGame.SSQ && result.ssqFuYunActive == null && result.anyPrizeOutcomesIfFuYunActive != null) {
+@@ -161,6 +147,43 @@ fun ProbabilityScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lott
+                 Text("以上是当前规则下对这${result.distinctTicketCount}注组合的精确覆盖计算，不是AI预测准确率。规则版本：${result.ruleVersion}。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+             }
+         }
++        Text("单注其他奖级概率", style = MaterialTheme.typography.titleMedium)
++        report.awards.drop(2).forEach { award ->
++            SectionCard(award.tier.label) {
++                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
++                    Text("约 1 / ${award.oneIn.toPlainString()}", style = MaterialTheme.typography.titleMedium)
++                    Text("${award.percent.setScale(8, RoundingMode.HALF_UP).toPlainString()}%", color = MaterialTheme.colorScheme.secondary)
++                }
++                Text("有利结果数 ${"%,d".format(Locale.ROOT, award.favorableOutcomes)} / ${"%,d".format(Locale.ROOT, award.totalOutcomes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
++            }
++        }
++        if (report.conditionalAwards.isNotEmpty()) {
++            SectionCard("条件奖级 · 福运奖（仅特别规定生效时）") {
++                report.conditionalAwards.forEach { award ->
++                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
++                        Text("约 1 / ${award.oneIn.toPlainString()}", style = MaterialTheme.typography.titleMedium)
++                        Text("${award.percent.setScale(8, RoundingMode.HALF_UP).toPlainString()}%", color = MaterialTheme.colorScheme.secondary)
++                    }
++                    Text("有利结果数 ${"%,d".format(Locale.ROOT, award.favorableOutcomes)} / ${"%,d".format(Locale.ROOT, award.totalOutcomes)}；当前是否生效未知时，不计入当前确认奖级。", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
++                }
++            }
++        }
++        SectionCard("单注至少中任意奖（当前规则口径）") {
++            Text("${percent(report.anyPrizeOutcomes, report.totalOutcomes)}%", style = MaterialTheme.typography.headlineSmall)
++            if (game == LotteryGame.SSQ) {
++                when (report.ssqFuYunActive) {
++                    true -> Text("当前规则状态：福运特别规定已核验为生效", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.titleMedium)
++                    false -> Text("当前规则状态：福运特别规定已核验为未生效", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.titleMedium)
++                    null -> Text("当前福运奖状态未知：数据不足或奖池余额缺失，不能猜测。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
++                }
++                val special = report.anyPrizeOutcomesIfFuYunActive
++                if (special != null && report.ssqFuYunActive != true) {
++                    Text("若福运特别规定生效：${percent(special, report.totalOutcomes)}%", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.titleMedium)
++                }
++                Text("福运状态依据上一期开奖后的官方奖池余额按规则阈值推导；无法核验时保持未知。", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
++            }
++            Text("多注方案的任意奖覆盖率必须对所有中奖结果集合求并集，不能直接把各注概率相加。", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
++        }
+         Text("规则版本：${report.ruleVersion}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+     }
+ }
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/RecordsScreen.kt b/app/src/main/java/com/dualai/app/ui/screens/RecordsScreen.kt
+index cda9114..c60b4ae 100644
+--- a/app/src/main/java/com/dualai/app/ui/screens/RecordsScreen.kt
++++ b/app/src/main/java/com/dualai/app/ui/screens/RecordsScreen.kt
+@@ -76,9 +76,9 @@ fun RecordsScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit) {
+     }
+     val userSettings by database.userSettingsDao().observe().collectAsStateWithLifecycle(initialValue = null)
+     val scope = rememberCoroutineScope()
+-    var input by remember(game) { mutableStateOf("") }
+-    var issueInput by remember(game) { mutableStateOf("") }
+-    var inputSource by remember(game) { mutableStateOf("manual") }
++    var input by rememberSaveable(game) { mutableStateOf("") }
++    var issueInput by rememberSaveable(game) { mutableStateOf("") }
++    var inputSource by rememberSaveable(game) { mutableStateOf("manual") }
+     var message by remember(game) { mutableStateOf("号码会先解析并检查，确认后才允许保存。") }
+     var parsedTickets by remember(game) { mutableStateOf<List<Ticket>>(emptyList()) }
+     var capturedImageUri by remember(game) { mutableStateOf<Uri?>(null) }
+@@ -87,7 +87,7 @@ fun RecordsScreen(game: LotteryGame, onGameChange: (LotteryGame) -> Unit) {
+     var pendingCameraFile by rememberSaveable { mutableStateOf<File?>(null) }
+     var ocrRunning by remember { mutableStateOf(false) }
+     var editTarget by remember(game) { mutableStateOf<TicketEntity?>(null) }
+-    var historyIssue by remember(game) { mutableStateOf("") }
++    var historyIssue by rememberSaveable(game) { mutableStateOf("") }
+     var visibleCount by remember(game, historyIssue) { mutableStateOf(20) }
+     var deleteTarget by remember(game) { mutableStateOf<TicketEntity?>(null) }
+     val ocr = remember { OfflineTicketOcr() }
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/SelectionScreen.kt b/app/src/main/java/com/dualai/app/ui/screens/SelectionScreen.kt
+index 04cf737..3100157 100644
+--- a/app/src/main/java/com/dualai/app/ui/screens/SelectionScreen.kt
++++ b/app/src/main/java/com/dualai/app/ui/screens/SelectionScreen.kt
+@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableFloatStateOf
+ import androidx.compose.runtime.mutableIntStateOf
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Modifier
+@@ -67,20 +68,27 @@ import kotlinx.coroutines.withContext
+ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryGame) -> Unit, research: Boolean) {
+     val context = LocalContext.current
+     val database = (context.applicationContext as DualApplication).database
+-    val savedPlanRows by database.ticketDao().plans().collectAsStateWithLifecycle(initialValue = emptyList())
+-    val latestGeneratedPlan = remember(savedPlanRows, game, research) {
+-        savedPlanRows.firstOrNull { it.slot == GeneratedPlanPayloadCodec.slot(game.name, research) }
++    val slot = GeneratedPlanPayloadCodec.slot(game.name,research)
++    val savedPlanRows by remember(database) { database.ticketDao().plans() }.collectAsStateWithLifecycle(initialValue = null)
++    val records = savedPlanRows ?: run { Text("正在读取本机方案…"); return }
++    val latestGeneratedPlan = remember(records,slot) { records.firstOrNull { it.slot == slot } }
++    val snapshot = remember(latestGeneratedPlan,game) {
++        latestGeneratedPlan?.let { record ->
++            runCatching { GeneratedPlanPayloadCodec.decode(record.payload) }.getOrNull()?.takeIf {
++                it.ticketCount in listOf(5,10,20,30) && it.tickets.all { t -> t.game == game }
++            }
++        }
+     }
+     val guardSettings by database.userSettingsDao().observe().collectAsStateWithLifecycle(initialValue=null)
+     val aiAnalysisGate by remember(game) { database.aiAnalysisGateDao().observe(game.name) }.collectAsStateWithLifecycle(initialValue=null)
+-    var budgetPeriod by remember(game) { mutableStateOf("") }
++    var budgetPeriod by rememberSaveable(game) { mutableStateOf("") }
+     var auditInfo by remember(game) { mutableStateOf("") }
+     val savedDrawsState by androidx.compose.runtime.key(game) { database.drawDao().observeGame(game.name).collectAsStateWithLifecycle(initialValue = null) }
+     val savedDraws = savedDrawsState ?: run { Text("正在读取本机记录…"); return }
+     val savedPreferencesState by androidx.compose.runtime.key(game) { database.numberPreferenceDao().observeGame(game.name).collectAsStateWithLifecycle(initialValue = null) }
+     val savedPreferences = savedPreferencesState ?: run { Text("正在读取本机记录…"); return }
+     val verifiedDraws = remember(game, savedDraws) { savedDraws.filter { it.game == game.name && it.verified && it.confirmedBy.isNotBlank() } }
+-    var count by remember { mutableIntStateOf(5) }
++    var count by rememberSaveable(game,research) { mutableIntStateOf(snapshot?.ticketCount ?: 5) }
+     var fixedFrontInput by remember(game) { mutableStateOf("") }
+     var excludedFrontInput by remember(game) { mutableStateOf("") }
+     var fixedBackInput by remember(game) { mutableStateOf("") }
+@@ -126,6 +134,12 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+     var error by remember { mutableStateOf<String?>(null) }
+     val scope = rememberCoroutineScope()
+     var restoredPlanSavedAt by remember(game, research) { mutableStateOf<Long?>(null) }
++    var showDelete by remember { mutableStateOf(false) }
++    var deleting by remember { mutableStateOf(false) }
++    val eligible = snapshot != null && snapshot.ticketCount == count &&
++        snapshot.aiFingerprint.isNotBlank() && snapshot.aiFingerprint == aiAnalysisFingerprint &&
++        (research || (aiAnalysisReady && (aiAnalysisGate?.completedAt ?: Long.MAX_VALUE) <= (latestGeneratedPlan?.savedAt ?: 0L)))
++    var activeFingerprint by remember { mutableStateOf("") }
+     var restoringPlan by remember(game, research) { mutableStateOf(false) }
+ 
+     suspend fun persistGeneratedPlan(
+@@ -138,6 +152,7 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+         audit: String
+     ) {
+         require(rows.isNotEmpty()) { "没有可保存的生成号码" }
++        require(com.dualai.app.domain.engine.PrizeAudit.inspect(rows).agreesWith(com.dualai.app.domain.engine.TopPlan.report(rows))) { "大奖覆盖复核不一致，未替换原方案。" }
+         val savedAt = System.currentTimeMillis()
+         val snapshot = GeneratedPlanSnapshot(
+             tickets = rows, supportByTicket = supports, reasonByTicket = reasons,
+@@ -148,7 +163,18 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+             slot = GeneratedPlanPayloadCodec.slot(game.name, research),
+             payload = GeneratedPlanPayloadCodec.encode(snapshot), savedAt = savedAt
+         )
+-        withContext(Dispatchers.IO) { database.ticketDao().upsertPlan(record) }
++        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
++            database.withTransaction {
++                if (!research) {
++                    val gate = database.aiAnalysisGateDao().get(game.name)
++                    require(gate != null && gate.fingerprint == fingerprint && gate.completedAt == aiAnalysisGate?.completedAt) {
++                        "保存时分析已失效，请重新分析。"
++                    }
++                }
++                database.ticketDao().upsertPlan(record)
++            }
++        }
++        activeFingerprint = fingerprint
+         restoredPlanSavedAt = savedAt
+         lockMessage = "已自动保存在本机（" + rows.size + "注）。离开选号页面或重新打开应用后仍可恢复。"
+     }
+@@ -162,7 +188,9 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+         excludedBackInput = format("BACK", "EXCLUDED")
+     }
+ 
+-    fun clearResults(deleteSaved: Boolean = false) {
++    fun clearResults() {
++        showLockDialog = false
++        activeFingerprint = ""
+         tickets = emptyList()
+         coverage = null
+         competition = null
+@@ -170,38 +198,13 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+         reasonByTicket = emptyMap()
+         error = null
+         lockMessage = null
+-        if (deleteSaved) {
+-            restoredPlanSavedAt = null
+-            scope.launch(Dispatchers.IO) {
+-                database.ticketDao().deletePlanBySlot(GeneratedPlanPayloadCodec.slot(game.name, research))
+-            }
+-        }
++        restoredPlanSavedAt = null
+     }
+ 
+-    LaunchedEffect(latestGeneratedPlan?.savedAt, aiAnalysisFingerprint, aiAnalysisGate?.fingerprint, aiAnalysisReady, calculating) {
++    LaunchedEffect(latestGeneratedPlan, eligible, calculating, deleting) {
+         val record = latestGeneratedPlan ?: return@LaunchedEffect
+-        if (record.savedAt == restoredPlanSavedAt || calculating) return@LaunchedEffect
+-        if (!research && aiAnalysisGate == null) return@LaunchedEffect
+-        val snapshot = runCatching { GeneratedPlanPayloadCodec.decode(record.payload) }.getOrElse {
+-            restoredPlanSavedAt = record.savedAt
+-            lockMessage = "本机保存的号码记录无法读取：" + (it.message ?: "数据格式错误") + "。原始记录未删除。"
+-            return@LaunchedEffect
+-        }
+-        if (snapshot.ticketCount !in listOf(5, 10, 20, 30)) {
+-            restoredPlanSavedAt = record.savedAt
+-            return@LaunchedEffect
+-        }
+-        if (count != snapshot.ticketCount) {
+-            count = snapshot.ticketCount
+-            return@LaunchedEffect
+-        }
+-        val fingerprintStillMatches = snapshot.aiFingerprint.isNotBlank() &&
+-            snapshot.aiFingerprint == AiAnalysisGate.fingerprint(game, verifiedDraws, snapshot.ticketCount, constraints) &&
+-            (research || (aiAnalysisReady && aiAnalysisGate?.fingerprint == snapshot.aiFingerprint))
+-        if (!fingerprintStillMatches || snapshot.tickets.any { it.game != game }) {
+-            restoredPlanSavedAt = record.savedAt
+-            return@LaunchedEffect
+-        }
++        if (snapshot == null || !eligible || calculating || deleting || record.savedAt == restoredPlanSavedAt || (restoredPlanSavedAt ?: 0L) > record.savedAt) return@LaunchedEffect
++        activeFingerprint = snapshot.aiFingerprint
+         restoredPlanSavedAt = record.savedAt
+         tickets = snapshot.tickets
+         supportByTicket = snapshot.supportByTicket
+@@ -209,14 +212,15 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+         coverage = snapshot.coverage
+         auditInfo = snapshot.auditInfo
+         lockMessage = "已从本机恢复上次生成的" + snapshot.ticketCount + "注号码。"
+-        if (snapshot.randomSeed != 0L) {
++        if (snapshot.aiFingerprint.isNotBlank()) {
+             restoringPlan = true
+             try {
+                 competition = withContext(Dispatchers.Default) {
+                     ModelCompetitionEngine.run(verifiedDraws, game, snapshot.ticketCount,
+                         randomSeed = snapshot.randomSeed, constraints = constraints)
+                 }
+-            } catch (e: Exception) {
++            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
++            catch (e: Exception) {
+                 competition = null
+                 lockMessage = "号码和覆盖结果已恢复；模型复核暂未恢复（" + (e.message ?: "请重新运行分析") + "），因此暂不能开奖前锁定。"
+             } finally {
+@@ -383,13 +387,13 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                     val exact = PortfolioCoverageEngine.calculate(finalTickets, specialState) { progress = it.toFloat() }
+                     Triple(result, finalTickets, Triple(exact, supports, reasons))
+                 }
++                persistGeneratedPlan(output.second, output.third.second, output.third.third,
++                    output.first, output.third.first, aiAnalysisFingerprint, auditInfo)
+                 competition = output.first
+                 tickets = output.second
+                 coverage = output.third.first
+                 supportByTicket = output.third.second
+                 reasonByTicket = output.third.third
+-                persistGeneratedPlan(output.second, output.third.second, output.third.third,
+-                    output.first, output.third.first, aiAnalysisFingerprint, auditInfo)
+             } catch (e: Exception) {
+                 error = e.message ?: "模型研究或覆盖计算失败"
+             } finally {
+@@ -459,8 +463,6 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                 require(latestFingerprint == currentFingerprint && latestGate?.fingerprint == currentFingerprint) {
+                     "生成过程中开奖数据或选号条件发生变化；本套方案已作废，请重新运行AI分析。"
+                 }
+-                tickets = formal.tickets
+-                competition = formal.modelCompetition
+                 auditInfo = formal.modelAnalysisMessage
+                 if (formal.modelCompetition != null) {
+                     val result = formal.modelCompetition
+@@ -516,9 +518,11 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                         progress = it.toFloat()
+                     }
+                 }
+-                coverage = exactCoverage
+                 persistGeneratedPlan(formal.tickets, supportByTicket, reasonByTicket,
+                     formal.modelCompetition, exactCoverage, currentFingerprint, auditInfo)
++                tickets = formal.tickets
++                competition = formal.modelCompetition
++                coverage = exactCoverage
+             } catch (e: Exception) {
+                 error = e.message ?: "正式选号失败"
+             } finally {
+@@ -527,17 +531,54 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+         }
+     }
+ 
+-    LaunchedEffect(game, aiAnalysisReady, calculating) {
+-        if (!research && !aiAnalysisReady && tickets.isNotEmpty() && !calculating) {
++    LaunchedEffect(game, aiAnalysisReady, calculating, aiAnalysisFingerprint, activeFingerprint) {
++        if (tickets.isNotEmpty() && !calculating &&
++            ((!research && !aiAnalysisReady) || activeFingerprint != aiAnalysisFingerprint)) {
+             clearResults()
+-            error = "开奖数据或选号条件已变化；旧方案已作废，请重新完成AI前置分析。"
++            error = "数据或条件已变化，原号码已转为只读。请按当前条件重新分析和生成。"
+         }
+     }
++    if (showDelete) {
++        AlertDialog(onDismissRequest = { showDelete = false },
++            title = { Text("清空这份本机方案？") },
++            text = { Text("只清除此彩种当前页面的生成结果，已锁定的预测和购买记录都会保留。") },
++            confirmButton = { TextButton(onClick = {
++                showDelete = false
++                deleting = true
++                scope.launch {
++                    try {
++                        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
++                            database.ticketDao().deletePlanBySlot(slot)
++                        }
++                        clearResults()
++                        restoredPlanSavedAt = latestGeneratedPlan?.savedAt
++                    } catch (e: Exception) { error = "删除失败，已保留原方案。" }
++                    finally { deleting = false }
++                }
++            }) { Text("确认清空") } },
++            dismissButton = { TextButton(onClick = { showDelete = false }) { Text("取消") } })
++    }
+ 
+     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+         PageTitle(if (research) "模型实验" else "正式选号",
+             if (research) "仅供回测和开奖前锁定。实验结果不进入默认选号。" else "数学引擎负责正式组合；A-H与R同步做影子审查，未经验证的模型不改变最终号码。")
+         GameSelector(game, onGameChange)
++        val displayed = tickets.ifEmpty { snapshot?.tickets.orEmpty() }
++        if (displayed.isNotEmpty() && !deleting) {
++            val archived = tickets.isEmpty() && !eligible
++            SectionCard(if (archived) "上次号码 · 仅供查看" else "本机已保存 · " + displayed.size + " 注") {
++                if (archived) Text("当前数据、注数或分析状态与上次不一致。旧号码不能锁定为本期方案。", color = MaterialTheme.colorScheme.error)
++                else Text("本机草稿与购买记录、开奖前锁定分开保存。", style = MaterialTheme.typography.bodySmall)
++                Text(displayed.joinToString("\n") { com.dualai.app.domain.engine.DrawReview.format(it) },
++                    style = MaterialTheme.typography.bodyMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
++                if (archived) {
++                    TopResults(displayed)
++                    TextButton(enabled = !calculating && !deleting && !restoringPlan, onClick = { showDelete = true }) { Text("清空上次号码") }
++                }
++            }
++        } else if (latestGeneratedPlan != null && snapshot == null) {
++            Text("本机方案校验失败，未自动删除或替换。", color = MaterialTheme.colorScheme.error)
++        }
+         if (research) Text("已核验 " + verifiedDraws.size + " 期 · 至少需要 20 期 · 实验评分不代表中奖概率")
+         val available = RandomBaselineGenerator.capacity(game, constraints)
+         if (!research) SectionCard("硬性前置：先完成AI分析") {
+@@ -546,6 +587,11 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                 verifiedDraws.size < 20 -> Text("当前已核验${verifiedDraws.size}期；至少20期才能运行AI研究。未核验、来源冲突或单源待确认数据不计入。", color = MaterialTheme.colorScheme.error)
+                 aiAnalysisReady -> {
+                     Text("本次前置分析已通过 · 截止期号 ${aiAnalysisGate?.cutoffIssue} · ${aiAnalysisGate?.drawCount}期 · ${aiAnalysisGate?.modelCount}个模型 + R对照", color = MaterialTheme.colorScheme.secondary)
++                    aiAnalysisGate?.completedAt?.let { time ->
++                        Text("分析完成于 " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).apply {
++                            timeZone = java.util.TimeZone.getTimeZone("Asia/Shanghai")
++                        }.format(java.util.Date(time)) + "（北京时间）", style = MaterialTheme.typography.bodySmall)
++                    }
+                     aiAnalysisGate?.summary?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                 }
+                 aiAnalysisGate == null -> Text("尚未完成本次数据的AI前置分析。请先运行分析，再生成正式方案。", color = MaterialTheme.colorScheme.error)
+@@ -553,7 +599,7 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+             }
+             Button(
+                 onClick = { runMandatoryAiAnalysis() },
+-                enabled = !calculating && verifiedDraws.size >= 20,
++                enabled = !calculating && !deleting && !restoringPlan && verifiedDraws.size >= 20,
+                 modifier = Modifier.fillMaxWidth()
+             ) {
+                 Text(if (calculating) "AI正在分析…" else if (aiAnalysisReady) "重新运行AI分析" else "运行AI前置分析（A-H + R）")
+@@ -563,20 +609,20 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+             if (!research && guardSettings?.budgetEnabled==true) androidx.compose.material3.OutlinedTextField(value=budgetPeriod,onValueChange={budgetPeriod=it},label={Text("预算核对期号，如 2026123")},singleLine=true)
+             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                 listOf(5, 10, 20, 30).forEach { n ->
+-                    FilterChip(selected = count == n, enabled = !calculating, onClick = { count = n; clearResults() }, label = { Text(n.toString() + "注") })
++                    FilterChip(selected = count == n, enabled = !calculating && !deleting && !restoringPlan, onClick = { if (count != n) { count = n; clearResults() } }, label = { Text(n.toString() + "注") })
+                 }
+             }
+             LabelValue("基本金额", (count * game.basicPriceFen / 100).toString() + " 元")
+             LabelValue("可选组合", String.format(java.util.Locale.ROOT, "%,d", available))
+             if (available < count) Text("可选组合不足。请减少注数、调整设置或使用自定义选号。", color = MaterialTheme.colorScheme.error)
+             Button(onClick = { if (research) generateResearchPlan() else generateFormalPlan() },
+-                enabled = !calculating && available >= count && (if (research) verifiedDraws.size >= 20 else aiAnalysisReady), modifier = Modifier.fillMaxWidth()) {
++                enabled = !calculating && !deleting && !restoringPlan && available >= count && (if (research) verifiedDraws.size >= 20 else aiAnalysisReady), modifier = Modifier.fillMaxWidth()) {
+                 Text(if (calculating) "计算中…" else if (research) "运行 A–H 与随机对照" else if (!aiAnalysisReady) "先完成AI分析（正式选号已锁定）" else "生成正式方案 + AI交叉审查")
+             }
+             Text(if (research) "实验组合仅用于核对与验证。" else "AI前置分析通过后，正式号码仍由数学覆盖引擎生成；A-H/R意见只作影子审查，不冒充中奖概率。不会自动购票。", style = MaterialTheme.typography.bodySmall)
+         }
+         var showPreferences by remember { mutableStateOf(false) }
+-        if (!research) OutlinedButton(onClick = { showPreferences = !showPreferences }, modifier = Modifier.fillMaxWidth(), enabled = !calculating) {
++        if (!research) OutlinedButton(onClick = { showPreferences = !showPreferences }, modifier = Modifier.fillMaxWidth(), enabled = !calculating && !deleting && !restoringPlan) {
+             Text((if (showPreferences) "收起" else "管理") + "固号与弃号 · 生效 " + activePreferences.size + " 个 · 到期 " + expiredPreferenceCount + " 个")
+         }
+         if (!research && showPreferences && !calculating)
+@@ -681,7 +727,7 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                 Text(result.disclaimer, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                 if (tickets.isNotEmpty()) {
+                     Button(onClick = { openLockDialog() }, modifier = Modifier.fillMaxWidth(),
+-                        enabled = !locking && challengeReport?.valid == true && (research || aiAnalysisReady)) {
++                        enabled = !locking && challengeReport?.valid == true && eligible && activeFingerprint == aiAnalysisFingerprint) {
+                         Text(if (research) "开奖前锁定本期实验（保存后不可修改）" else "开奖前锁定正式方案 + A-H/R对照")
+                     }
+                 } else {
+@@ -720,10 +766,13 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+             SectionCard(if (research) "实验组合 · 理论覆盖" else "本套方案精确覆盖结果") {
+                 Text("基本投注金额 " + (tickets.size * game.basicPriceFen / 100.0) + " 元 · 重复 " + (tickets.size - result.distinctTicketCount) + " 注", style = MaterialTheme.typography.bodyMedium)
+                 Text("同一期重复号码不增加一等奖覆盖。公平开奖下，同注数且不重复的方案一等奖概率相同。", style = MaterialTheme.typography.bodySmall)
+-                TopResults(remember(tickets) { com.dualai.app.domain.engine.TopPlan.report(tickets) })
+-                Text("有效去重组合：${result.distinctTicketCount}注", style = MaterialTheme.typography.titleMedium)
+-                Text("一等奖覆盖：${result.firstPrizeOutcomes} / ${"%,d".format(result.totalOutcomes)}", style = MaterialTheme.typography.bodyMedium)
+-                Text("一等奖方案概率：${(result.firstPrizeProbability * 100).toBigDecimal().setScale(10, java.math.RoundingMode.HALF_UP)}%", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.titleMedium)
++                Text("一等奖方案概率与二等奖方案概率", style = MaterialTheme.typography.titleMedium)
++                TopResults(tickets)
++                competition?.randomBaseline?.takeIf { it.size == tickets.size }?.let { baseline ->
++                    val reference = remember(baseline) { com.dualai.app.domain.engine.TopPlan.report(baseline) }
++                    Text("本轮同注数随机对照覆盖一等奖 " + reference.first + " 种、二等奖 " + reference.second +
++                        " 种、两级合计 " + reference.union + " 种。单次对照只能比较覆盖，不能证明预测能力。",style = MaterialTheme.typography.bodySmall)
++                }
+                 Text("当前规则口径下至少中任意奖：${(result.anyPrizeProbability * 100).toBigDecimal().setScale(6, java.math.RoundingMode.HALF_UP)}%", style = MaterialTheme.typography.bodyMedium)
+                 if (game == LotteryGame.SSQ && result.anyPrizeOutcomesIfFuYunActive != null && result.ssqFuYunActive != true) {
+                     val special = result.anyPrizeOutcomesIfFuYunActive.toDouble() / result.totalOutcomes * 100.0
+@@ -759,7 +808,7 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("DUAL", lines))
+                     android.widget.Toast.makeText(context, "已复制 " + tickets.size + " 注", android.widget.Toast.LENGTH_SHORT).show()
+                 }) { Text("复制全部") }
+-                OutlinedButton(enabled = !calculating, onClick = { clearResults(deleteSaved = true) }) { Text("清空") }
++                OutlinedButton(enabled = !calculating && !deleting && !restoringPlan, onClick = { showDelete = true }) { Text("清空") }
+             }
+             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                 val gains = remember(tickets) { com.dualai.app.domain.engine.TopPlan.report(tickets).increments }
+@@ -798,13 +847,13 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+             },
+             confirmButton = {
+                 TextButton(
+-                    enabled = !locking && scheduleConfirmed && challengeReport?.valid == true && lockIssue.matches(Regex("20\\d{5}")),
++                    enabled = eligible && activeFingerprint == aiAnalysisFingerprint && !locking && scheduleConfirmed && challengeReport?.valid == true && lockIssue.matches(Regex("20\\d{5}")),
+                     onClick = {
+                         val issue = lockIssue
+                         val ruleVersion = if (game == LotteryGame.SSQ) OfficialRules.ssq2026.version else OfficialRules.dlt2026.version
+                         val portfolio = ForecastLockRequest(
+                             game = game, issue = issue, forecastDeadlineEpochMillis = schedule.salesCloseEpochMillis,
+-                            ruleVersion = ruleVersion, modelVersion = "DUAL-PORTFOLIO-1.1.2",
++                            ruleVersion = ruleVersion, modelVersion = "DUAL-PORTFOLIO-1.1.3",
+                             tickets = tickets, historicalDraws = verifiedDraws,
+                             modelEvidenceSnapshot = evidenceSnapshot(currentCompetition) + "\n" + (challengeReport?.evidenceSnapshot ?: ""), scheduleConfirmed = true
+                         )
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/SettingsScreen.kt b/app/src/main/java/com/dualai/app/ui/screens/SettingsScreen.kt
+index 0419e21..627c398 100644
+--- a/app/src/main/java/com/dualai/app/ui/screens/SettingsScreen.kt
++++ b/app/src/main/java/com/dualai/app/ui/screens/SettingsScreen.kt
+@@ -300,7 +300,7 @@ fun SettingsScreen(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit, pla
+             Text("12  p值与校正p值：p值衡量在模型没有增量优势时，观察到当前差异有多罕见；它不是中奖概率。BH校正用于同时比较多个模型，减少多重检验误报。95%差值下界表示模型相对同注数随机基准的增量估计下界；目标期太少时区间很不稳定，不能只凭一个小p值宣布模型有效。")
+         }
+         SectionCard("隐私与权限") {
+-            Text("V1.1.2不强制注册、不启用云同步、不接广告。相机仅用于你主动发起的彩票识别；核心数据保存在本机。", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
++            Text("V1.1.3不强制注册、不启用云同步、不接广告。相机仅用于你主动发起的彩票识别；核心数据保存在本机。", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+             Text("备份密码请自行妥善保管。应用无法替你找回遗失的密码。", color = androidx.compose.material3.MaterialTheme.colorScheme.error, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+         }
+         SectionCard("兼容性") {
+diff --git a/app/src/test/java/com/dualai/app/domain/engine/PrizeAndDraftTest.kt b/app/src/test/java/com/dualai/app/domain/engine/PrizeAndDraftTest.kt
+new file mode 100644
+index 0000000..011a038
+--- /dev/null
++++ b/app/src/test/java/com/dualai/app/domain/engine/PrizeAndDraftTest.kt
+@@ -0,0 +1,67 @@
++package com.dualai.app.domain.engine
++
++import com.dualai.app.domain.model.*
++import org.junit.Assert.*
++import org.junit.Test
++
++class PrizeAndDraftTest {
++    private val s = LotteryGame.SSQ
++    private val d = LotteryGame.DLT
++    private fun ssq(b:Int) = Ticket.create(s,(1..6).toList(),listOf(b))
++    private fun dlt(a:Int,b:Int) = Ticket.create(d,(1..5).toList(),listOf(a,b))
++    private fun verify(rows:List<Ticket>, first:Int, second:Int, both:Int, union:Int) {
++        val r = PrizeAudit.inspect(rows)
++        assertEquals(listOf(first,second,both,union),listOf(r.first,r.second,r.both,r.union))
++        assertEquals(second-both,r.secondOnly)
++        assertEquals(rows.size-first,r.duplicates)
++        assertTrue(r.agreesWith(TopPlan.report(rows)))
++        assertTrue(r.agreesWith(TopPlan.report(rows.reversed())))
++    }
++    @Test fun officialSingleOdds() {
++        verify(listOf(ssq(1)),1,15,0,16)
++        verify(listOf(dlt(1,2)),1,20,0,21)
++        for (g in LotteryGame.entries) {
++            val a = PrizeAudit.single(g)
++            val single = ExactProbabilityEngine.singleTicket(g)
++            assertEquals(single.totalOutcomes,a.total)
++            assertEquals(single.awards[1].favorableOutcomes,a.second.toLong())
++            assertFalse(a.percent(1).startsWith("0.0000000000"))
++        }
++    }
++    @Test fun sameRedDifferentBlueAndDuplicate() {
++        verify(listOf(ssq(1),ssq(2),ssq(2)),2,16,2,16)
++        verify((1..16).map { ssq(it) },16,16,16,16)
++    }
++    @Test fun dltSharedBackAndDisjointBack() {
++        verify(listOf(dlt(1,2),dlt(1,3)),2,30,2,30)
++        verify(listOf(dlt(1,2),dlt(3,4),dlt(4,3)),2,36,0,38)
++    }
++    @Test fun allBackPairOverlaps() {
++        val pairs = (1..11).flatMap { a -> (a+1..12).map { b -> dlt(a,b) } }
++        for (x in pairs) for (y in pairs) {
++            val rows = listOf(x,y)
++            assertTrue(PrizeAudit.inspect(rows).agreesWith(TopPlan.report(rows)))
++        }
++    }
++    @Test fun quickCountsHaveNoUnnecessaryOverlap() {
++        for (g in LotteryGame.entries) for (n in listOf(5,10,20,30)) {
++            val rows = TopPlan.build(g,n,PlanOptions(),seed=973L)
++            verify(rows,n,n*(if(g==s)15 else 20),0,n*(if(g==s)16 else 21))
++        }
++    }
++    @Test(expected=IllegalArgumentException::class) fun rejectMixed() {
++        PrizeAudit.inspect(listOf(ssq(2),dlt(1,2)))
++    }
++    @Test fun partialDraftRoundTripAndRules() {
++        val one=ManualDraft(s,setOf(33,1),emptySet(),"2026123")
++        assertEquals(one, ManualDraft.decode(one.encode()))
++        assertEquals(setOf(1,9),one.allowed(NumberConstraints(fixedFront=setOf(9),excludedFront=setOf(33))).front)
++        assertNotEquals(ManualDraft.slot(d), ManualDraft.slot(s))
++        val two=ManualDraft(d,emptySet(),setOf(1,12),"")
++        assertEquals(two, ManualDraft.decode(two.encode()))
++        assertEquals(setOf(3,1),two.allowed(NumberConstraints(fixedBack=setOf(3))).back)
++    }
++    @Test(expected=IllegalArgumentException::class) fun rejectInvalidBack() {
++        ManualDraft.decode("MAN1|DLT|2026123|4,9|13")
++    }
++}
