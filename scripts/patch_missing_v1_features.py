@@ -662,8 +662,8 @@ fun DataHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryG
 # Give Alpha03 a side-by-side application ID so it never overwrites the installed Alpha02 test app.
 gradle = root.parent.parent / "build.gradle.kts"
 replace_once(gradle, 'applicationIdSuffix = ".debug"', 'applicationIdSuffix = ".debug.alpha03"', "Alpha03 application ID suffix")
-replace_once(gradle, 'versionCode = 2', 'versionCode = 7', "Alpha03 version code")
-replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha07"', "Alpha03 version name")
+replace_once(gradle, 'versionCode = 2', 'versionCode = 8', "Alpha03 version code")
+replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-rc01"', "Alpha03 version name")
 replace_once(
     gradle,
     '    buildTypes {\n        debug {\n',
@@ -680,7 +680,7 @@ replace_once(
     '            signingConfig = signingConfigs.getByName("debug")\n',
     "explicit stable debug signing config"
 )
-replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha07"', "Alpha03 launcher label")
+
 
 print("Applied DUAL V1.0 feature restoration: latest draw numbers, system camera, hot/cold analysis, custom manual picker, and compact navigation.")
 
@@ -1156,17 +1156,6 @@ object DrawReview {
     fun zoneCounts(front: List<Int>) = (0..6).map { zone -> front.count { (it - 1) / 5 == zone } }
     fun thirds(front: List<Int>) = listOf(front.count { it <= 12 }, front.count { it in 13..24 }, front.count { it >= 25 })
     fun consecutive(front: List<Int>) = front.sorted().zipWithNext().any { (a,b) -> b == a + 1 }
-    fun misses(zones: List<List<Int>>): Pair<Int,Int> {
-        var flagged = 0
-        var hit = 0
-        for (i in 4 until zones.size) for (z in 0..6) {
-            if ((i-4 until i).all { zones[it][z] == 0 }) {
-                flagged++
-                if (zones[i][z] > 0) hit++
-            }
-        }
-        return hit to flagged
-    }
     fun format(ticket: Ticket): String {
         fun side(nums: List<Int>) = nums.joinToString(" ") { it.toString().padStart(2,'0') }
         return side(ticket.front) + " + " + side(ticket.back)
@@ -1193,18 +1182,10 @@ object DrawReview {
                 add("前区七区 · 每区 5 个号，最近 " + recent.size + " 条出号数从旧到新")
                 for (z in 0..6) {
                     val values = recent.map { it[z] }
-                    val flag = when {
-                        values.size >= 4 && values.takeLast(4).all { it == 0 } -> "连续空区"
-                        values.size >= 2 && values.takeLast(2).all { it >= 3 } -> "连续密集"
-                        values.size >= 3 && values.takeLast(3).all { it <= 1 } -> "连续偏少"
-                        else -> ""
-                    }
-                    add((z*5+1).toString().padStart(2,'0') + "–" + (z*5+5).toString().padStart(2,'0') + "    " + values.joinToString("   ") + "   " + flag)
+                    add((z*5+1).toString().padStart(2,'0') + "–" + (z*5+5).toString().padStart(2,'0') + "    " + values.joinToString("   ") )
                 }
                 add("三分区 01–12 / 13–24 / 25–35")
                 fronts.indices.toList().takeLast(5).forEach { i -> add(rows[i].issue + "    " + thirds(fronts[i]).joinToString("  /  ")) }
-                val (miss, total) = misses(zones)
-                add(if (total == 0) "尚无可检验的连续四次空区样本。" else "若排除连续 4 条未出号的区，" + total + " 次排除中有 " + miss + " 次会漏掉下一条的开奖号码。每个区单独计次。")
             }
             add("按已核验记录相邻顺序统计，缺期时可能不连续。历史形态不改变单注一等奖概率，不自动排除号码。")
         }
@@ -1216,7 +1197,7 @@ replace_once(cold, '        SectionCard("数据范围") {', '''        val revie
             runCatching { com.dualai.app.domain.engine.DrawReview.report(game, verifiedDraws) }
                 .getOrElse { listOf("开奖记录格式异常，请检查数据。") }
         }
-        SectionCard(if (game == LotteryGame.DLT) "七区断区与误杀复盘" else "红球连号与重号") {
+        SectionCard(if (game == LotteryGame.DLT) "前区分布统计" else "红球连号与重号") {
             review.forEachIndexed { index, line ->
                 Text(line, style = MaterialTheme.typography.bodyMedium,
                     color = if (index == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
@@ -1276,11 +1257,6 @@ class LedgerReviewTest {
         assertEquals(listOf(2,1,0,0,0,0,2), DrawReview.zoneCounts(listOf(1,5,6,31,35)))
         assertEquals(listOf(1,2,2),DrawReview.thirds(listOf(12,13,24,25,35)))
     }
-    @Test fun noFutureLeakage() {
-        val before = List(4) { listOf(0,1,1,1,1,1,0) }
-        assertEquals(0 to 0,DrawReview.misses(before))
-        assertEquals(1 to 2,DrawReview.misses(before + listOf(listOf(1,0,1,1,1,1,0))))
-    }
     @Test fun pairCheck() {
         assertTrue(DrawReview.consecutive(listOf(9,4,8)))
         assertFalse(DrawReview.consecutive(listOf(1,3,5)))
@@ -1295,3 +1271,316 @@ class LedgerReviewTest {
     }
 }
 """,encoding="utf-8")
+
+# Formal sampling has no historical inputs. Sample distinct ranks in bounded time.
+sampler = engine / "RandomBaselineGenerator.kt"
+src = sampler.read_text().split("        val random = Random(seed)")[0]
+src = src.replace("seed: Long = System.nanoTime()", "seed: Long = java.security.SecureRandom().nextLong()")
+sampler.write_text(src + """        val random = Random(seed)
+        val front = (1..game.frontPoolSize).filter { it !in constraints.fixedFront && it !in constraints.excludedFront }
+        val back = (1..game.backPoolSize).filter { it !in constraints.fixedBack && it !in constraints.excludedBack }
+        val f = game.frontPickCount - constraints.fixedFront.size
+        val b = game.backPickCount - constraints.fixedBack.size
+        val backCount = Combinatorics.choose(back.size,b)
+        val total = capacity(game,constraints)
+        require(total >= count) { "当前设置最多组成 " + total + " 注不同号码。请减少注数或调整固定、弃用号码。" }
+        val ranks = linkedSetOf<Long>()
+        for (i in (total - count) until total) {
+            val rank = random.nextLong(i + 1)
+            if (!ranks.add(rank)) ranks.add(i)
+        }
+        return ranks.shuffled(random).map { rank ->
+            val first = constraints.fixedFront.toList() + unrank(front,f,rank / backCount)
+            val second = constraints.fixedBack.toList() + unrank(back,b,rank % backCount)
+            Ticket.create(game,first,second)
+        }
+    }
+
+    fun capacity(game: LotteryGame, c: NumberConstraints): Long =
+        Combinatorics.choose(game.frontPoolSize-c.fixedFront.size-c.excludedFront.size, game.frontPickCount-c.fixedFront.size) *
+        Combinatorics.choose(game.backPoolSize-c.fixedBack.size-c.excludedBack.size, game.backPickCount-c.fixedBack.size)
+
+    internal fun unrank(pool: List<Int>, size: Int, index: Long): List<Int> {
+        var rank = index
+        val result = mutableListOf<Int>()
+        for (i in pool.indices) {
+            if (result.size == size) break
+            val block = Combinatorics.choose(pool.size-i-1, size-result.size-1)
+            if (rank < block) result.add(pool[i]) else rank -= block
+        }
+        check(result.size == size && rank == 0L)
+        return result
+    }
+}
+""")
+comp = engine / "ModelCompetitionEngine.kt"
+replace_once(comp, "        validateConstraints(game, constraints)", """        validateConstraints(game, constraints)
+        require(RandomBaselineGenerator.capacity(game, constraints) >= ticketCount) { "约束下不同组合不足，无法进行同注数实验" }""","capacity")
+replace_once(comp,"            val selected = selectDiverse", """            require(candidates.size >= ticketCount) { "实验候选池不足，无法公平对照。请降低实验注数或放宽约束。" }
+            val selected = selectDiverse""","equal samples")
+t=comp.read_text()
+a=t.index("        val remaining = candidates.sortedByDescending")
+b=t.index("        return selected",a)
+t=t[:a]+"""        val remaining = candidates.sortedByDescending { it.structureScore }.toMutableList()
+        val selected = mutableListOf<RankedTicket>()
+        val overlap = IntArray(remaining.size)
+        repeat(count) {
+            var best = 0
+            var highest = Double.NEGATIVE_INFINITY
+            for (i in remaining.indices) {
+                val score = remaining[i].structureScore - OVERLAP_PENALTY * overlap[i]
+                if (score > highest) { highest = score; best = i }
+            }
+            val chosen = remaining.removeAt(best)
+            selected.add(chosen)
+            for (i in remaining.indices) {
+                val other = remaining[i].ticket
+                val common = java.lang.Long.bitCount(chosen.ticket.frontMask and other.frontMask) +
+                    java.lang.Long.bitCount(chosen.ticket.backMask and other.backMask)
+                overlap[i] = maxOf(overlap[if (i < best) i else i + 1], common)
+            }
+        }
+""" +t[b:]
+comp.write_text(t)
+hub = screens / "Hubs.kt"
+t=hub.read_text().replace('Text("智能选号")','Text("去重选号")')
+t=t.replace('label = { Text("自定义选号") })','''label = { Text("自定义选号") })
+            FilterChip(selected = page == 2, onClick = { page = 2 }, label = { Text("模型实验") })''')
+t=t.replace("""            if (page == 0) SelectionScreen(game, plainMode, onGameChange)
+            else CustomSelectionScreen(game, onGameChange)""","""            androidx.compose.runtime.key(page,game) {
+                if (page == 1) CustomSelectionScreen(game, onGameChange)
+                else SelectionScreen(game, plainMode, onGameChange, research = page == 2)
+            }""")
+hub.write_text(t)
+t=selection.read_text().replace('onGameChange: (LotteryGame) -> Unit) {','onGameChange: (LotteryGame) -> Unit, research: Boolean) {',1)
+t=t.replace('        val generated = RandomBaselineGenerator.generate(game, count, constraints = constraints)','''        val generated = try { RandomBaselineGenerator.generate(game, count, constraints = constraints) }
+        catch (e: IllegalArgumentException) { clearResults(); error = e.message; return }''')
+a=t.index('        PageTitle("智能选号"')
+b=t.index('        SectionCard("固号与弃号管理")',a)
+t=t[:a]+'''        PageTitle(if (research) "模型实验" else "去重选号",
+            if (research) "仅供回测和开奖前锁定。实验结果不进入默认选号。" else "只使用你保存的号码设置，等概率抽取不重复组合。无需联网。")
+        GameSelector(game, onGameChange)
+        if (research) Text("已核验 " + verifiedDraws.size + " 期 · 至少需要 20 期 · 实验评分不代表中奖概率")
+        val available = RandomBaselineGenerator.capacity(game, constraints)
+        SectionCard(if (research) "实验规模" else "本期方案") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(5, 10, 20, 30).forEach { n ->
+                    FilterChip(selected = count == n, enabled = !calculating, onClick = { count = n; clearResults() }, label = { Text(n.toString() + "注") })
+                }
+            }
+            LabelValue("基本金额", (count * game.basicPriceFen / 100).toString() + " 元")
+            LabelValue("可选组合", String.format(java.util.Locale.ROOT, "%,d", available))
+            if (available < count) Text("可选组合不足。请减少注数、调整设置或使用自定义选号。", color = MaterialTheme.colorScheme.error)
+            Button(onClick = { if (research) generateResearchPlan() else generateRandomBaseline() },
+                enabled = !calculating && available >= count && (!research || verifiedDraws.size >= 20), modifier = Modifier.fillMaxWidth()) {
+                Text(if (calculating) "计算中…" else if (research) "运行 A–H 与随机对照" else "生成 " + count + " 注")
+            }
+            Text(if (research) "实验组合仅用于核对与验证。" else "不会自动购票或记账。生成后向下查看覆盖概率和号码。", style = MaterialTheme.typography.bodySmall)
+        }
+        var showPreferences by remember { mutableStateOf(false) }
+        if (!research) OutlinedButton(onClick = { showPreferences = !showPreferences }, modifier = Modifier.fillMaxWidth(), enabled = !calculating) {
+            Text((if (showPreferences) "收起" else "管理") + "固号与弃号 · 生效 " + activePreferences.size + " 个 · 到期 " + expiredPreferenceCount + " 个")
+        }
+        if (!research && showPreferences)
+''' + t[b:]
+a=t.index('        SectionCard("生成注数")')
+b=t.index('        if (calculating) {',a)
+t=t[:a]+t[b:]
+t=t.replace('正式研究角色','实验模型').replace('DUAL-PORTFOLIO-1.0.0-alpha02','DUAL-PORTFOLIO-1.0.0-rc01')
+t=t.replace('Text("生成结果",','Text(if (research) "实验记录" else "生成结果",').replace('TextButton(onClick = {\\n                    val lines','if (!research) TextButton(onClick = {\\n                    val lines')
+t=t.replace('TextButton(onClick = {\n                    val lines','if (!research) TextButton(onClick = {\n                    val lines')
+t=t.replace('Text("每一注都是一个有效的基本组合。模型意见用于研究候选，最终概率由独立数学引擎核验。"','Text("每注对应一个可能的开奖结果。多注去重可以避免重复覆盖。上期没中不影响下一期，不建议追投。"')
+t=t.replace('            SectionCard("本套方案精确覆盖结果")','            SectionCard(if (research) "实验组合 · 理论覆盖" else "本套方案精确覆盖结果")')
+t=t.replace('            val output = withContext','            val output = withContext')
+t=t.replace('        clearResults()\n        scope.launch {','        clearResults()\n        scope.launch {')
+assert 'if (!research) TextButton' in t
+selection.write_text(t)
+
+registry = engine / "ResearchModelRegistry.kt"
+extractor = engine / "HistoricalFeatureExtractor.kt"
+replace_once(extractor, "val zoneDeficitScore: Double", """val zoneDeficitScore: Double,
+    val learnedScore: Double = 0.0,
+    val lastHit: Boolean = false,
+    val tailRate: Double = 0.0""", "research features")
+replace_once(extractor, "        val window = rows.takeLast(100)", """        val learned = LagClassifier.score(rows.takeLast(300), poolSize, picks)
+        val window = rows.takeLast(100)""", "fit on history")
+replace_once(extractor, "weighted, zone, zoneDeficit)", """weighted, zone, zoneDeficit, learned[number], number in rows.last(),
+                window.count { line -> line.any { it % 10 == number % 10 } }.toDouble() / window.size)""","per number features")
+(engine / "LagClassifier.kt").write_text("""package com.dualai.app.domain.engine
+
+/** Pooled logistic model. Each target is processed only after its lagged features. */
+internal object LagClassifier {
+    fun score(rows: List<List<Int>>, n: Int, picks: Int): DoubleArray {
+        val p = picks.toDouble() / n
+        val bias = kotlin.math.ln(p / (1 - p))
+        val rates = DoubleArray(n+1) { p }
+        var previous = emptySet<Int>()
+        var a = 0.0
+        var b = 0.0
+        for (row in rows) {
+            var ga = 0.0
+            var gb = 0.0
+            for (i in 1..n) {
+                val x = rates[i] - p
+                val z = (if (i in previous) 1.0 else 0.0) - p
+                val y = if (i in row) 1.0 else 0.0
+                val residual = y - 1.0 / (1.0 + kotlin.math.exp(-(bias + a*x + b*z)))
+                ga += residual*x
+                gb += residual*z
+                rates[i] += 0.18 * (y-rates[i])
+            }
+            a = a*0.995 + ga/n
+            b = b*0.995 + gb/n
+            previous = row.toSet()
+        }
+        return DoubleArray(n+1) { i -> a*(rates[i]-p) + b*((if (i in previous) 1.0 else 0.0)-p) }
+    }
+}
+""")
+t=registry.read_text().replace("1.0.0-alpha02","1.0.0-rc01").replace("贝叶斯挑战者","逻辑回归挑战者").replace("对频率作先验收缩的挑战实验","仅用历史滞后特征逐期训练，输出实验排序分").replace("和值、奇偶、连号等组合形态研究","连号、上期重号与尾数频率研究")
+a=t.index("                ResearchModelId.G -> {")
+b=t.index("                ResearchModelId.H ->",a)
+t=t[:a]+"""                ResearchModelId.G -> feature.learnedScore
+""" + t[b:]
+t=t.replace("0.55 * feature.zScore100 + 0.45 * feature.trendDelta20vs100 / sqrt(picks.toDouble().coerceAtLeast(1.0))","feature.tailRate + (if (feature.lastHit) 0.1 else 0.0)")
+registry.write_text(t)
+t=comp.read_text().replace("                else -> 0.12","                else -> 0.0").replace("val shapeScore = shapeScore(front, back, snapshot)","val shapeScore = if (modelId == ResearchModelId.E || modelId == ResearchModelId.F) shapeScore(front, back, snapshot) else 0.0")
+comp.write_text(t)
+t=settings.read_text().replace("选号页可选智能或自定义。","去重选号不读取模型分数，自定义选号可手选。模型实验仅供对照。")
+settings.write_text(t)
+for page in [selection,screens / "CustomSelectionScreen.kt"]:
+    t=page.read_text()
+    for name in ["savedDraws","savedPreferences"]:
+        line=next(l for l in t.splitlines() if "val "+name+" by " in l)
+        replacement=line.replace("val "+name+" by ","val "+name+"State by ").replace("initialValue = emptyList()","initialValue = null")
+        t=t.replace(line,replacement+'\n    val '+name+' = '+name+'State ?: run { Text("正在读取本机记录…"); return }')
+    page.write_text(t)
+test.with_name("BoundedPlanTest.kt").write_text("""package com.dualai.app.domain.engine
+
+import com.dualai.app.domain.model.LotteryGame
+import org.junit.Assert.*
+import org.junit.Test
+
+class BoundedPlanTest {
+    @Test fun allRanks() {
+        val rows = (0L..9L).map { RandomBaselineGenerator.unrank((1..5).toList(),3,it) }
+        assertEquals(10,rows.distinct().size)
+        assertEquals(listOf(1,2,3),rows.first())
+        assertEquals(listOf(3,4,5),rows.last())
+    }
+    @Test(timeout=2000) fun impossibleStops() {
+        val c = NumberConstraints(fixedFront=(1..6).toSet(),fixedBack=setOf(1))
+        assertEquals(1L,RandomBaselineGenerator.capacity(LotteryGame.SSQ,c))
+        assertTrue(runCatching { RandomBaselineGenerator.generate(LotteryGame.SSQ,5,7L,c) }.isFailure)
+    }
+    @Test fun exactCapacity() {
+        val c = NumberConstraints(fixedFront=(1..5).toSet(),fixedBack=setOf(1),excludedBack=(7..12).toSet())
+        val rows = RandomBaselineGenerator.generate(LotteryGame.DLT,5,18L,c)
+        assertEquals((2..6).toSet(),rows.map { it.back.last() }.toSet())
+    }
+    @Test fun bothGamesAndAllSizes() {
+        for (game in LotteryGame.values()) for (n in listOf(5,10,20,30)) {
+            assertEquals(ExactProbabilityEngine.totalOutcomes(game),RandomBaselineGenerator.capacity(game,NumberConstraints()))
+            val rows = RandomBaselineGenerator.generate(game,n,19L)
+            assertEquals(n, rows.distinct().size)
+            assertEquals(rows,RandomBaselineGenerator.generate(game,n,19L))
+        }
+    }
+    @Test fun constraints() {
+        val c = NumberConstraints(setOf(3),setOf(7),setOf(5),setOf(9))
+        for (game in LotteryGame.values()) assertTrue(RandomBaselineGenerator.generate(game,30,1L,c).all {
+            3 in it.front && 7 !in it.front && 5 in it.back && 9 !in it.back
+        })
+    }
+    @Test fun learner() {
+        val rows = List(25) { listOf(1,2,3) }
+        val scores = LagClassifier.score(rows,10,3)
+        assertTrue(scores.all { it.isFinite() })
+        assertTrue(scores[1] > scores[4])
+    }
+}
+""")
+
+def update(path, old, new):
+    text = path.read_text()
+    assert old in text, old
+    path.write_text(text.replace(old,new,1))
+update(hub,'Text("去重选号")','Text("正式选号")')
+update(hub,'Text("自定义选号") })','''Text("自定义生成") })
+            FilterChip(selected = page == 3, onClick = { page = 3 }, label = { Text("手动选号") })''')
+update(hub,'if (page == 1) CustomSelectionScreen(game, onGameChange)','''if (page == 1) BuilderScreen(game, onGameChange)
+                else if (page == 3) CustomSelectionScreen(game, onGameChange)''')
+update(settings,"去重选号不读取模型分数，自定义选号可手选。","正式选号不读取实验评分。自定义生成支持预算、号码池与锁定，手动选号可逐个点选。")
+update(selection,'else "去重选号"','else "正式选号"')
+update(selection,"只使用你保存的号码设置，等概率抽取不重复组合。无需联网。","先满足固号和弃号，再尽量减少一、二等奖覆盖重叠。仅计算组合，不预测开奖。")
+t=selection.read_text()
+a=t.index('        val generated = try')
+b=t.index('                val specialState',a)
+t=t[:a]+'''        clearResults()
+        calculating = true
+        progress = 0f
+        scope.launch {
+            try {
+                val limits = database.userSettingsDao().get()
+                if (limits?.budgetEnabled == true) {
+                    val now=System.currentTimeMillis()
+                    val cal=java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Shanghai"))
+                    cal.set(java.util.Calendar.DAY_OF_MONTH,1)
+                    cal.set(java.util.Calendar.HOUR_OF_DAY,0)
+                    cal.set(java.util.Calendar.MINUTE,0)
+                    cal.set(java.util.Calendar.SECOND,0)
+                    cal.set(java.util.Calendar.MILLISECOND,0)
+                    require(count*game.basicPriceFen <= limits.perDrawLimitFen && database.ticketDao().spentBetween(cal.timeInMillis,now)+count*game.basicPriceFen <= limits.monthlyLimitFen) { "超出单期上限或本月剩余预算" }
+                }
+                val generated = withContext(Dispatchers.Default) {
+                    com.dualai.app.domain.engine.TopPlan.build(game,count,com.dualai.app.domain.engine.PlanOptions(c=constraints))
+                }
+                tickets = generated
+''' + t[b:]
+t=t.replace('                Text("有效去重组合：','''                TopResults(remember(tickets) { com.dualai.app.domain.engine.TopPlan.report(tickets) })
+                Text("有效去重组合：''')
+t=t.replace('                tickets.forEach { ticket ->\\n                    TicketRow', '                tickets.forEach { ticket ->\\n                    TicketRow')
+t=t.replace('                tickets.forEach { ticket ->\n                    TicketRow','''                val gains = remember(tickets) { com.dualai.app.domain.engine.TopPlan.report(tickets).increments }
+                tickets.forEachIndexed { index, ticket ->
+                    Text("第 " + (index+1) + " 注 · 新增 " + gains[index] + " 种一、二等奖结果",style=MaterialTheme.typography.labelLarge)
+                    TicketRow''')
+t=t.replace('else "随机/补位"', 'else "组合覆盖"').replace('if (support.isEmpty()) "随机/补位"', 'if (support.isEmpty()) "独立组合"')
+t=t.replace('OutlinedButton(onClick = { clearResults() })','OutlinedButton(enabled = !calculating, onClick = { clearResults() })')
+t=t.replace('if (!research && showPreferences)','if (!research && showPreferences && !calculating)')
+selection.write_text(t)
+port=engine / "PortfolioCoverageEngine.kt"
+update(port,'    val ruleVersion: String\n','    val ruleVersion: String,\n    val top: TopReport? = null\n')
+update(port,'            game = game,','            game = game, top = TopPlan.report(tickets),')
+update(probability,'                Text("有效组合：','                result.top?.let { TopResults(it) }\n                Text("有效组合：')
+paired=engine / "PairedModelEvaluation.kt"
+perf=engine / "ModelPerformanceRepository.kt"
+roll=engine / "RollingBacktestEngine.kt"
+models=screens / "ModelsScreen.kt"
+update(paired,"    val firstPrize: Boolean\n","    val firstPrize: Boolean,\n    val secondPrize: Boolean = false\n")
+for path,anchor in [(paired,"    val improvementLower95: Double\n"),(roll,"    val improvementLower95: Double\n"),(perf,"    val eligibility: ModelEligibility\n")]:
+    update(path,anchor,anchor.rstrip()+""",
+    val modelSecond: Int = 0, val randomSecond: Int = 0,
+    val modelTop: Int = 0, val randomTop: Int = 0
+""")
+update(paired,"            pairedIssues = paired.size,", """            modelSecond = model.count { it.secondPrize }, randomSecond = random.count { it.secondPrize },
+            modelTop = model.count { it.firstPrize || it.secondPrize }, randomTop = random.count { it.firstPrize || it.secondPrize },
+            pairedIssues = paired.size,""")
+update(perf,'firstPrize = awards.any { it == "FIRST" }','firstPrize = awards.any { it == "FIRST" }, secondPrize = awards.any { it == "SECOND" }')
+update(perf,'eligibility = ModelGovernance.assess(evidence)','''eligibility = ModelGovernance.assess(evidence),
+                modelSecond=comparison.modelSecond, randomSecond=comparison.randomSecond,
+                modelTop=comparison.modelTop, randomTop=comparison.randomTop''')
+update(roll,'firstPrize = checks.any { it.tier?.name == "FIRST" }','firstPrize = checks.any { it.tier?.name == "FIRST" }, secondPrize = checks.any { it.tier?.name == "SECOND" }')
+update(roll,"adjusted[index], result.improvementLower95","adjusted[index], result.improvementLower95, result.modelSecond, result.randomSecond, result.modelTop, result.randomTop")
+update(roll,"DUAL-ROLLING-1.0.1","DUAL-ROLLING-1.1.0")
+update(local/"BacktestArchiveRepository.kt",".append(model.modelOnlyWins)", """.append(model.modelSecond).append('|').append(model.randomSecond).append('|')
+                .append(model.modelTop).append('|').append(model.randomTop).append('|')
+                .append(model.modelOnlyWins)""")
+for var in ['summary','result']:
+    anchor='Text("一等奖：模型'
+    lines=models.read_text().splitlines()
+    line=next(l for l in lines if anchor in l and var+'.modelFirst' in l)
+    update(models,line,line+'\n'+line[:line.index('Text(')]+'Text("二等奖（模型 / 随机） " + '+var+'.modelSecond + " / " + '+var+'.randomSecond + " 期 · 至少中其一 " + '+var+'.modelTop + " / " + '+var+'.randomTop + " 期",style=MaterialTheme.typography.bodySmall)')
+
+(engine / "TopPlan.kt").write_text("package com.dualai.app.domain.engine\n\nimport com.dualai.app.domain.model.*\nimport kotlin.random.Random\n\ndata class TopReport(val first: Int, val second: Int, val union: Int, val increments: List<Int>, val total: Long) {\n    fun pct(n: Int) = String.format(java.util.Locale.ROOT, \"%.9f%%\", n * 100.0 / total)\n    val detail get() = \"一等奖  \" + first + \"  ·  \" + pct(first) + \"\\n二等奖  \" + second + \"  ·  \" + pct(second) +\n        \"\\n至少中其一  \" + union + \"  ·  \" + pct(union) + \"\\n同期开奖两级都中  \" + (first+second-union) + \" 种\"\n}\n\ndata class PlanOptions(\n    val c: NumberConstraints = NumberConstraints(),\n    val frontMin: Map<Int,Int> = emptyMap(), val backMin: Map<Int,Int> = emptyMap(),\n    val pairMax: Int = 7, val consecutiveMax: Int = 5,\n    val previous: Set<Int> = emptySet(), val repeatMax: Int = 6, val optimize: Boolean = true\n)\n\nobject TopPlan {\n    private fun key(t: Ticket, mask: Long) = (t.frontMask shl 16) or mask\n    private fun seconds(t: Ticket): List<Long> = buildList {\n        for (n in 1..t.game.backPoolSize) if (n !in t.back) {\n            val bit = 1L shl (n-1)\n            if (t.game == LotteryGame.SSQ) add(key(t, bit))\n            else for (k in t.back) add(key(t, bit or (1L shl (k-1))))\n        }\n    }\n    private fun cover(t: Ticket) = seconds(t) + key(t,t.backMask)\n    fun report(rows: List<Ticket>): TopReport {\n        require(rows.isNotEmpty() && rows.all { it.game == rows.first().game })\n        val first = mutableSetOf<Long>()\n        val second = mutableSetOf<Long>()\n        val union = mutableSetOf<Long>()\n        val gains = rows.map { t ->\n            val size = union.size\n            val win = key(t,t.backMask)\n            val other = seconds(t)\n            first.add(win); second.addAll(other)\n            union.add(win); union.addAll(other)\n            union.size - size\n        }\n        return TopReport(first.size,second.size,union.size,gains,ExactProbabilityEngine.totalOutcomes(rows.first().game))\n    }\n\n    fun numbers(text: String, max: Int): Set<Int> {\n        if (text.isBlank()) return emptySet()\n        return text.trim().split(Regex(\"[ ,，、\\\\s]+\")).map {\n            val n = it.toIntOrNull()\n            require(n != null && n in 1..max) { \"请输入 1 到 \" + max + \" 的号码，用空格分开\" }\n            n\n        }.toSet()\n    }\n    fun minima(text: String, max: Int, count: Int): Map<Int,Int> {\n        if (text.isBlank()) return emptyMap()\n        val result = mutableMapOf<Int,Int>()\n        for (part in text.trim().split(Regex(\"[ ,，、\\\\s]+\"))) {\n            val pair = part.replace('：',':').split(':')\n            val n = pair.first().toIntOrNull()\n            val times = pair.last().toIntOrNull()\n            require(pair.size == 2 && n != null && times != null && n in 1..max && times in 1..count && n !in result) { \"次数请用 03:2 格式，不能超过注数或重复设置\" }\n            result[n] = times\n        }\n        return result\n    }\n    fun options(game: LotteryGame, count: Int, base: NumberConstraints, inputs: List<String>, prior: Set<Int>, optimize: Boolean): PlanOptions {\n        val f = game.frontPoolSize\n        val b = game.backPoolSize\n        val fp = numbers(inputs[0],f)\n        val bp = numbers(inputs[1],b)\n        val c = NumberConstraints(base.fixedFront + numbers(inputs[2],f),\n            base.excludedFront + numbers(inputs[4],f) + (1..f).filter { fp.isNotEmpty() && it !in fp },\n            base.fixedBack + numbers(inputs[3],b),\n            base.excludedBack + numbers(inputs[5],b) + (1..b).filter { bp.isNotEmpty() && it !in bp })\n        fun limit(i:Int,max:Int):Int {\n            if (inputs[i].isBlank()) return max\n            val v = inputs[i].toIntOrNull()\n            require(v != null && v in 0..max) { \"上限应为 0 至 \" + max }\n            return v\n        }\n        require(inputs[10].isBlank() || prior.size == game.frontPickCount) { \"缺少可用的已核验上期号码\" }\n        return PlanOptions(c,minima(inputs[6],f,count),minima(inputs[7],b,count),limit(8,7),\n            limit(9,game.frontPickCount-1),prior,limit(10,game.frontPickCount),optimize)\n    }\n    fun build(game: LotteryGame, count: Int, o: PlanOptions, locked: List<Ticket> = emptyList(), seed: Long = java.security.SecureRandom().nextLong()): List<Ticket> {\n        val c = o.c\n        require(count in 1..30 && locked.size <= count && locked.distinct().size == locked.size) { \"请选择 1 至 30 注，不能少于已锁定注数\" }\n        require(c.fixedFront.intersect(c.excludedFront).isEmpty() && c.fixedBack.intersect(c.excludedBack).isEmpty()) { \"固定号码与候选池或排除号码冲突\" }\n        require(RandomBaselineGenerator.capacity(game,c) >= count) { \"可生成的不同组合不足，请放宽条件\" }\n        val rng = Random(seed)\n        fun valid(t: Ticket, prior: Ticket?) = t.game == game && t.front.containsAll(c.fixedFront) && t.back.containsAll(c.fixedBack) &&\n            t.front.none { it in c.excludedFront } && t.back.none { it in c.excludedBack } &&\n            t.front.zipWithNext().count { it.second == it.first+1 } <= o.consecutiveMax &&\n            t.front.count { it in o.previous } <= o.repeatMax &&\n            (prior == null || t.front.count { it in prior.front } + t.back.count { it in prior.back } <= o.pairMax)\n        require(locked.indices.all { valid(locked[it],locked.getOrNull(it-1)) }) { \"锁定组合与条件冲突，请先解锁或放宽条件\" }\n        fun need(mins:Map<Int,Int>, rows:List<Ticket>, front:Boolean) = mins.mapValues { (n,k) ->\n            k - rows.count { n in (if (front) it.front else it.back) }\n        }.filterValues { it>0 }\n        var best: List<Ticket>? = null\n        var bestSize = -1\n        val ideal = count * if (game == LotteryGame.SSQ) 16 else 21\n        for (attempt in 0 until 12) {\n            val rows = locked.toMutableList()\n            val covered = locked.flatMap { cover(it) }.toMutableSet()\n            while (rows.size < count) {\n                val left = count-rows.size\n                val nf = need(o.frontMin,rows,true)\n                val nb = need(o.backMin,rows,false)\n                val forced = c.copy(fixedFront=c.fixedFront+nf.filterValues { it>=left }.keys, fixedBack=c.fixedBack+nb.filterValues { it>=left }.keys)\n                if (forced.fixedFront.any { it in c.excludedFront } || forced.fixedBack.any { it in c.excludedBack }) break\n                val cap = RandomBaselineGenerator.capacity(game,forced)\n                if (cap < 1) break\n                var choice:Ticket? = null\n                var high = -1\n                for (batch in 0..5) {\n                    val candidates = RandomBaselineGenerator.generate(game,minOf(30L,cap).toInt(),rng.nextLong(),forced)\n                    for (t in candidates) {\n                        if (t in rows || !valid(t,rows.lastOrNull())) continue\n                        val urgency = t.front.sumOf { nf[it] ?: 0 } + t.back.sumOf { nb[it] ?: 0 }\n                        val gain = if (o.optimize) cover(t).count { it !in covered } else 0\n                        val score = urgency*32 + gain\n                        if (score>high) { high=score; choice=t }\n                        if (!o.optimize && nf.isEmpty() && nb.isEmpty()) break\n                    }\n                    if (choice != null || cap<=30) break\n                }\n                val picked = choice ?: break\n                rows.add(picked)\n                covered.addAll(cover(picked))\n            }\n            if (rows.size != count || need(o.frontMin,rows,true).isNotEmpty() || need(o.backMin,rows,false).isNotEmpty()) continue\n            if (covered.size > bestSize) { best=rows; bestSize=covered.size }\n            if (!o.optimize || bestSize == ideal) break\n        }\n        return best ?: error(\"本轮未找到满足全部条件的组合。请检查次数与上限，或放宽条件后重试。\")\n    }\n}\n",encoding="utf-8")
+(screens / "BuilderScreen.kt").write_text("package com.dualai.app.ui.screens\n\nimport androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.rememberScrollState\nimport androidx.compose.foundation.verticalScroll\nimport androidx.compose.material3.*\nimport androidx.compose.runtime.*\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.unit.dp\nimport androidx.compose.ui.platform.LocalContext\nimport androidx.lifecycle.compose.collectAsStateWithLifecycle\nimport com.dualai.app.DualApplication\nimport com.dualai.app.domain.engine.*\nimport com.dualai.app.domain.model.*\nimport kotlinx.coroutines.*\n\n@Composable\nfun TopResults(top: TopReport) {\n    Text(\"一、二等奖联合覆盖\",style=MaterialTheme.typography.titleMedium)\n    Text(top.pct(top.union), style=MaterialTheme.typography.headlineSmall, color=MaterialTheme.colorScheme.primary)\n    Text(top.detail,style=MaterialTheme.typography.bodyMedium)\n    Text(\"数学计算 · 分母为 \" + String.format(java.util.Locale.ROOT,\"%,d\",top.total) + \" 种可能开奖。两级都中指不同注分别中奖，合计只算一次。\",style=MaterialTheme.typography.bodySmall)\n    var explain by remember { mutableStateOf(false) }\n    TextButton(onClick={ explain = !explain }) { Text(if(explain) \"收起说明\" else \"？怎么算的\") }\n    if(explain) Text(\"双色球需红球全中，蓝球命中为一等奖，否则为二等奖，每注共覆盖 16 种结果。大乐透需前区全中，后区全中为一等奖、中 1 个为二等奖，每注共 21 种结果。整套按不同开奖结果取并集。逐注新增按当前顺序计算，调整顺序不会改变总覆盖。\",style=MaterialTheme.typography.bodySmall)\n}\n\n@Composable\nfun BuilderScreen(game:LotteryGame, change:(LotteryGame)->Unit) {\n    val context = LocalContext.current\n    val db = (context.applicationContext as DualApplication).database\n    val scope = rememberCoroutineScope()\n    val history by remember(game) { db.drawDao().observeGame(game.name) }.collectAsStateWithLifecycle(initialValue=null)\n    val prefs by remember(game) { db.numberPreferenceDao().observeGame(game.name) }.collectAsStateWithLifecycle(initialValue=null)\n    val latest = history?.filter { it.verified && it.confirmedBy.isNotBlank() }?.maxByOrNull { it.issue }\n    val fields = remember { mutableStateListOf<String>().apply { repeat(11) { add(\"\") } } }\n    var count by remember { mutableStateOf(\"5\") }\n    var budget by remember { mutableStateOf(\"10\") }\n    var optimize by remember { mutableStateOf(true) }\n    var rows by remember { mutableStateOf(emptyList<Ticket>()) }\n    var pinned by remember { mutableStateOf(emptySet<Ticket>()) }\n    var notice by remember { mutableStateOf(\"\") }\n    var busy by remember { mutableStateOf(false) }\n    var show by remember { mutableStateOf(false) }\n    var old by remember { mutableStateOf<TopReport?>(null) }\n    var baseline by remember { mutableStateOf<TopReport?>(null) }\n    var details by remember { mutableStateOf(\"\") }\n    var stale by remember { mutableStateOf(false) }\n    fun changed() { stale = true; notice = \"条件已更改，请重新生成。原锁定项会重新检查。\" }\n    val price = game.basicPriceFen/100\n    val ssq = game == LotteryGame.SSQ\n    val f = if(ssq) \"红球\" else \"前区\"\n    val b = if(ssq) \"蓝球\" else \"后区\"\n    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {\n        PageTitle(\"自定义生成\",\"按个人条件组合，不使用实验评分。切换页面前请复制需要保留的结果。\")\n        GameSelector(game,change)\n        SectionCard(\"注数与预算\") {\n            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {\n                listOf(5,10,20,30).forEach { n ->\n                    FilterChip(selected=count==n.toString(),enabled=!busy,onClick={count=n.toString();budget=(n*price).toString();changed()},label={Text(n.toString()+\"注\")})\n                }\n            }\n            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {\n                OutlinedTextField(count,{ if(it.length<=2 && it.all(Char::isDigit)) {count=it; budget=it.toIntOrNull()?.let { n -> (n*price).toString() }.orEmpty();changed()} },Modifier.weight(1f),enabled=!busy,label={Text(\"1–30 注\")},singleLine=true)\n                OutlinedTextField(budget,{ if(it.length<=5 && it.all(Char::isDigit)) {budget=it;count=it.toIntOrNull()?.let { n -> minOf(30,n/price).toString() }.orEmpty();changed()} },Modifier.weight(1f),enabled=!busy,label={Text(\"预算上限 / 元\")},singleLine=true)\n            }\n            Text(\"按每注 \" + price + \" 元向下取整，最多 30 注。不会自动购买。\",style=MaterialTheme.typography.bodySmall)\n            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {\n                listOf(true,false).forEach { option ->\n                    FilterChip(optimize==option,{optimize=option;changed()},label={Text(if(option) \"联合覆盖优先\" else \"随机生成\")},enabled=!busy)\n                }\n            }\n            Text(\"已保存的固号与弃号同步生效。以下条件只在本页使用。\",style=MaterialTheme.typography.bodySmall)\n            OutlinedButton(onClick={show=!show},modifier=Modifier.fillMaxWidth()) { Text(if(show) \"收起条件\" else \"展开自定义条件 · 已填 \" + fields.count { it.isNotBlank() } + \" 项\") }\n            if(show) {\n                Text(\"号码用空格分开，留空表示不额外限制。03:2 表示 03 至少出现在两注中。\",style=MaterialTheme.typography.bodySmall)\n                listOf(f+\"候选池\",b+\"候选池\",f+\"每注必含\",b+\"每注必含\",f+\"排除\",b+\"排除\",f+\"最低次数，如 03:2\",b+\"最低次数，如 05:1\",\"相邻两注同区重号总数上限\",f+\"连号对数上限\",f+\"与最近核验期重号上限\").forEachIndexed { i,label ->\n                    OutlinedTextField(fields[i],{fields[i]=it;changed()},Modifier.fillMaxWidth(),enabled=!busy,label={Text(label)},singleLine=true)\n                }\n                Text(\"最近已核验期 \" + (latest?.issue ?: \"暂无\") + \"。每对相邻号码计一对，01 02 03 计两对。\",style=MaterialTheme.typography.bodySmall)\n                TextButton(onClick={for(i in fields.indices) fields[i]=\"\";changed()},enabled=!busy) {Text(\"清除本页附加条件\")}\n            }\n            Button(onClick={\n                busy=true\n                notice=\"\"\n                scope.launch {\n                    try {\n                        val n = count.toIntOrNull() ?: error(\"请输入注数或预算\")\n                        require(n in 1..30) { \"请选择 1 至 30 注\" }\n                        val settingsNow = db.userSettingsDao().get()\n                        if(settingsNow?.budgetEnabled==true) {\n                            val now=System.currentTimeMillis()\n                            val cal=java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone(\"Asia/Shanghai\"))\n                            cal.set(java.util.Calendar.DAY_OF_MONTH,1)\n                            cal.set(java.util.Calendar.HOUR_OF_DAY,0)\n                            cal.set(java.util.Calendar.MINUTE,0)\n                            cal.set(java.util.Calendar.SECOND,0)\n                            cal.set(java.util.Calendar.MILLISECOND,0)\n                            require(n*game.basicPriceFen<=settingsNow.perDrawLimitFen && db.ticketDao().spentBetween(cal.timeInMillis,now)+n*game.basicPriceFen<=settingsNow.monthlyLimitFen) { \"超出单期上限或本月剩余预算\" }\n                        }\n                        val issues=NumberPreferencePolicy.verifiedIssues(game,history.orEmpty())\n                        val base=NumberPreferencePolicy.evaluate(game,prefs.orEmpty(),issues.size,issues).constraints\n                        val previous=latest?.frontNumbers?.let { TopPlan.numbers(it.replace(\",\",\" \"),game.frontPoolSize) }.orEmpty()\n                        val o=TopPlan.options(game,n,base,fields.toList(),previous,optimize)\n                        val keep=rows.filter { it in pinned }\n                        val result=withContext(Dispatchers.Default) {\n                            val compare=runCatching { TopPlan.build(game,n,o.copy(optimize=false),keep) }.getOrNull()\n                            val generated=if(o.optimize) runCatching { TopPlan.build(game,n,o,keep) }.getOrElse { compare ?: throw it } else compare ?: TopPlan.build(game,n,o,keep)\n                            val selected=if(o.optimize && compare!=null && TopPlan.report(compare).union>TopPlan.report(generated).union) compare else generated\n                            selected to compare\n                        }\n                        old=if(rows.isEmpty()) null else TopPlan.report(rows)\n                        rows=result.first\n                        baseline=if(o.optimize) result.second?.let { TopPlan.report(it) } else null\n                        details=\"已保留 \" + keep.size + \" 注 · 固定 \" + (o.c.fixedFront.size + o.c.fixedBack.size) + \" 个 · 每注均通过条件检查\"\n                        stale=false\n                    } catch(e:Exception) {notice=e.message ?: \"请检查生成条件\"} finally {busy=false}\n                }\n            },enabled=!busy && history!=null && prefs!=null,modifier=Modifier.fillMaxWidth()) {\n                Text(if(busy) \"正在计算…\" else if(pinned.isEmpty()) \"生成方案\" else \"保留已锁定的 \" + pinned.size + \" 注并重算\")\n            }\n            if(notice.isNotBlank()) Text(notice,color=MaterialTheme.colorScheme.error)\n        }\n        if(rows.isNotEmpty()) {\n            val top=remember(rows){ TopPlan.report(rows) }\n            SectionCard(if(stale) \"上次结果 · 尚未应用新条件\" else \"本套 \" + rows.size + \" 注 · \" + rows.size*price + \" 元\") {\n                TopResults(top)\n                Text(details)\n                baseline?.let { Text(\"同条件随机样本覆盖 \" + it.union + \" 种，本套相差 \" + (top.union-it.union) + \" 种。仅为单次组合比较。\") }\n                old?.let { Text(\"前一套 \" + it.first + \" 注 · 联合覆盖 \" + it.union + \" 种\") }\n                Text(if(top.union==rows.size*(if(ssq)16 else 21)) \"已达到该注数的联合覆盖理论上限。\" else \"存在覆盖重叠。采用有限次搜索，未证明全局最优。\")\n                Row {\n                    TextButton(enabled=!stale && !busy,onClick={\n                        val cb=context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager\n                        cb.setPrimaryClip(android.content.ClipData.newPlainText(\"DUAL\",rows.joinToString(\"\\n\"){DrawReview.format(it)}))\n                        android.widget.Toast.makeText(context,\"已复制全部号码\",android.widget.Toast.LENGTH_SHORT).show()\n                    }){ Text(\"复制全部\") }\n                    TextButton(enabled=!busy,onClick={pinned=emptySet()}) { Text(\"全部解锁\") }\n                }\n            }\n            rows.forEachIndexed { i,t ->\n                SectionCard(\"第 \" + (i+1) + \" 注 · 新增 \" + top.increments[i] + \" 种大奖结果\") {\n                    Text(DrawReview.format(t),style=MaterialTheme.typography.titleMedium)\n                    Text(if(top.increments[i]==0) \"与前面组合的联合覆盖完全重合，仍对应不同的一等奖结果。\" else \"按当前顺序，与前面组合重叠 \" + ((if(ssq)16 else 21)-top.increments[i]) + \" 种。\",style=MaterialTheme.typography.bodySmall)\n                    FilterChip(t in pinned,{pinned=if(t in pinned) pinned-t else pinned+t},label={Text(if(t in pinned)\"已锁定 · 点击解除\" else \"锁定本注\")},enabled=!busy)\n                }\n            }\n        }\n    }\n}\n",encoding="utf-8")
+(test.parent / "JointCoverageTest.kt").write_text("package com.dualai.app.domain.engine\n\nimport com.dualai.app.domain.model.*\nimport org.junit.Assert.*\nimport org.junit.Test\n\nclass JointCoverageTest {\n    private val ssq=LotteryGame.SSQ\n    private val dlt=LotteryGame.DLT\n    private fun red(n:Int)=Ticket.create(ssq,(1..6).toList(),listOf(n))\n    private fun lotto(i:Int,j:Int)=Ticket.create(dlt,(1..5).toList(),listOf(i,j))\n    @Test fun ssqDuplicateAndBlue() {\n        val r=TopPlan.report(listOf(red(1),red(1),red(2)))\n        assertEquals(2,r.first)\n        assertEquals(16,r.second)\n        assertEquals(16,r.union)\n        assertEquals(listOf(16,0,0),r.increments)\n    }\n    @Test fun allRearPairs() {\n        for (a in 1..11) for(b in a+1..12) {\n            val rows=listOf(lotto(1,2),lotto(a,b))\n            val r=TopPlan.report(rows)\n            var first=0; var second=0; var union=0\n            for (i in 1..11) for (j in i+1..12) {\n                val hits=rows.map { t -> t.back.count { it==i || it==j } }\n                if(2 in hits) first++\n                if(1 in hits) second++\n                if(hits.any { it>=1 }) union++\n            }\n            assertEquals(first,r.first); assertEquals(second,r.second); assertEquals(union,r.union)\n        }\n    }\n    @Test fun fullCoverage() {\n        for(game in LotteryGame.values()) for(n in listOf(1,5,10,20,30)) {\n            val rows=TopPlan.build(game,n,PlanOptions(),seed=4L)\n            val top=TopPlan.report(rows)\n            assertEquals(n,top.first)\n            assertEquals(n*(if(game==ssq)16 else 21),top.union)\n            assertEquals(top.union,top.increments.sum())\n        }\n    }\n    @Test fun customLocksAndMinimum() {\n        val pinned=red(1)\n        val o=PlanOptions(NumberConstraints(excludedFront=setOf(19)),frontMin=mapOf(3 to 5,8 to 5))\n        val rows=TopPlan.build(ssq,10,o,listOf(pinned),42L)\n        assertEquals(pinned,rows.first())\n        assertTrue(rows.count { 8 in it.front }>=5 && rows.count { 3 in it.front }>=5)\n        assertTrue(rows.none { 19 in it.front })\n    }\n    @Test fun constrainedPool() {\n        val fields=MutableList(11) { \"\" }\n        fields[0]=\"1 2 3 4 5\"\n        fields[1]=\"1 2 3 4\"\n        val rows=TopPlan.build(dlt,6,TopPlan.options(dlt,6,NumberConstraints(),fields,emptySet(),true),seed=10L)\n        assertEquals(6,rows.distinct().size)\n        assertTrue(rows.all { it.front.last()==5 && it.back.last()<=4 })\n    }\n    @Test fun noSilentRelaxation() {\n        val o=PlanOptions(NumberConstraints(fixedFront=setOf(1,2)),consecutiveMax=0)\n        assertTrue(runCatching { TopPlan.build(ssq,5,o,seed=9L) }.isFailure)\n    }\n    @Test fun sameDrawCountsOnce() {\n        val a=ForecastPerformance(\"2026001\",5,true,true,true)\n        val d=PairedModelEvaluator.compare(listOf(a),listOf(a.copy(firstPrize=false)))\n        assertEquals(1,d.modelTop); assertEquals(1,d.randomTop); assertEquals(1,d.modelSecond)\n    }\n}",encoding="utf-8")
