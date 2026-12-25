@@ -20,7 +20,16 @@ def patch_last(path, old, new, label):
     path.write_text(source[:index] + new + source[index + len(old):], encoding="utf-8")
 
 entities = BASE / "app/src/main/java/com/dualai/app/data/local/Entities.kt"
-patch(entities, '@Entity(\n    tableName = "number_preferences",', '''@Entity(tableName = "ai_analysis_gates")
+entities_source = entities.read_text(encoding="utf-8")
+if "data class AiAnalysisGateEntity" not in entities_source:
+    marker = 'tableName = "number_preferences",'
+    marker_index = entities_source.find(marker)
+    if marker_index < 0:
+        raise SystemExit("Missing patch anchor: AI gate entity marker")
+    annotation_start = entities_source.rfind("@Entity(", 0, marker_index)
+    if annotation_start < 0:
+        raise SystemExit("Missing patch anchor: AI gate entity annotation")
+    gate_block = '''@Entity(tableName = "ai_analysis_gates")
 data class AiAnalysisGateEntity(
     @PrimaryKey val game: String,
     val fingerprint: String,
@@ -33,8 +42,9 @@ data class AiAnalysisGateEntity(
     val summary: String
 )
 
-@Entity(
-tableName = "number_preferences",''', "AI gate entity")
+'''
+    entities_source = entities_source[:annotation_start] + gate_block + entities_source[annotation_start:]
+    entities.write_text(entities_source, encoding="utf-8")
 
 daos = BASE / "app/src/main/java/com/dualai/app/data/local/Daos.kt"
 dao_block = '''
