@@ -662,8 +662,8 @@ fun DataHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryG
 # Give Alpha03 a side-by-side application ID so it never overwrites the installed Alpha02 test app.
 gradle = root.parent.parent / "build.gradle.kts"
 replace_once(gradle, 'applicationIdSuffix = ".debug"', 'applicationIdSuffix = ".debug.alpha03"', "Alpha03 application ID suffix")
-replace_once(gradle, 'versionCode = 2', 'versionCode = 5', "Alpha03 version code")
-replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha05"', "Alpha03 version name")
+replace_once(gradle, 'versionCode = 2', 'versionCode = 6', "Alpha03 version code")
+replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha06"', "Alpha03 version name")
 replace_once(
     gradle,
     '    buildTypes {\n        debug {\n',
@@ -680,7 +680,7 @@ replace_once(
     '            signingConfig = signingConfigs.getByName("debug")\n',
     "explicit stable debug signing config"
 )
-replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha05"', "Alpha03 launcher label")
+replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha06"', "Alpha03 launcher label")
 
 print("Applied DUAL V1.0 feature restoration: latest draw numbers, system camera, hot/cold analysis, custom manual picker, and compact navigation.")
 
@@ -855,3 +855,158 @@ replace_once(test,"class PreferenceExpiryTest {","""class PreferenceExpiryTest {
         assertEquals(setOf(2026001), NumberPreferencePolicy.verifiedIssues(LotteryGame.SSQ, draws))
     }
 ""","backfill tests")
+
+# Alpha06. Preview holds a single-use operation over the validated snapshot.
+(local / "BackupPreview.kt").write_text("""package com.dualai.app.data.local
+
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.util.concurrent.atomic.AtomicReference
+
+internal fun readBackup(input: InputStream, limit: Int = 20 * 1024 * 1024 + 1024): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) break
+        require(n > 0 && n <= limit - output.size()) { "备份文件过大或无法读取" }
+        output.write(buffer, 0, n)
+    }
+    require(output.size() > 0) { "备份文件为空" }
+    return output.toByteArray()
+}
+
+internal class BackupPreview(val summary: String, operation: suspend () -> BackupImportSummary) {
+    private val pending = AtomicReference<(suspend () -> BackupImportSummary)?>(operation)
+    fun discard() { pending.set(null) }
+    suspend fun confirm(): BackupImportSummary {
+        val action = checkNotNull(pending.getAndSet(null)) { "预览已失效，请重新选择文件" }
+        return action()
+    }
+}
+""", encoding="utf-8")
+replace_once(backup, "suspend fun importBackup(encryptedFile: ByteArray, passphrase: CharArray): BackupImportSummary", "internal suspend fun previewBackup(encryptedFile: ByteArray, passphrase: CharArray): BackupPreview","preview entry")
+replace_once(backup, "            val inserted = database.withTransaction {", """            val existing = database.drawDao().exportAll().associateBy { it.game to it.issue }
+            val conflicts = drawRows.count { row ->
+                val prior = existing[row.game to row.issue]
+                prior != null && (prior.frontNumbers != row.frontNumbers || prior.backNumbers != row.backNumbers)
+            }
+            val restoreSettings = settingsRow != null && database.userSettingsDao().get() == null
+            val summary = listOf(
+                "文件中的记录（非实际新增量）",
+                "购买记录  " + ticketRows.size + " 条",
+                "双色球 " + ticketRows.count { it.game == "SSQ" } + " 条 · 大乐透 " + ticketRows.count { it.game == "DLT" } + " 条",
+                "开奖  " + drawRows.size + " 期，其中已核验 " + drawRows.count { it.verified } + " 期",
+                "预测锁定 " + lockRows.size + " 条 · 模型档案 " + modelRows.size + " 条",
+                "固号与弃号 " + preferenceRows.size + " 条 · 回测 " + backtestRows.size + " 条",
+                if (restoreSettings) "将导入备份中的设置" else "保留本机设置",
+                "当前有 " + conflicts + " 期开奖号码与本机冲突，将跳过。重复记录不覆盖。固号与弃号冲突时整次恢复取消。"
+            ).joinToString("\\n")
+            return BackupPreview(summary) {
+            val inserted = database.withTransaction {
+                check(restoreSettings == (settingsRow != null && database.userSettingsDao().get() == null)) { "设置已变化，请重新预览" }""", "read only summary")
+replace_once(backup,"                val drawIds = if (safeDraws.isEmpty())","""                check(drawConflicts == conflicts) { "开奖冲突数量已变化，请重新预览" }
+                val drawIds = if (safeDraws.isEmpty())""","conflict refresh")
+replace_once(backup,"            return BackupImportSummary(inserted[0]", "            BackupImportSummary(inserted[0]", "defer result")
+replace_once(backup, "inserted[6] == 1, inserted[7])", """inserted[6] == 1, inserted[7])
+            }""","end confirmation")
+settings = screens / "SettingsScreen.kt"
+ui = settings.read_text(encoding="utf-8")
+begin = ui.index("                                    val result = withContext(Dispatchers.IO) { repository.importBackup")
+end = ui.index("                                } catch (error: Exception)", begin)
+done = ui[ui.index("                                    val restoredSettings",begin):end]
+done = done.replace("                                    onDarkThemeChange(restoredSettings.darkTheme)", "                                    if (result.settingsRestored) onDarkThemeChange(restoredSettings.darkTheme)").replace("                                    onPlainModeChange(restoredSettings.plainMode)", "                                    if (result.settingsRestored) onPlainModeChange(restoredSettings.plainMode)")
+ui = ui[:begin] + """                                    val snapshot = withContext(Dispatchers.IO) {
+                                        val chars = pass.toCharArray()
+                                        try { repository.previewBackup(encrypted, chars) }
+                                        finally { chars.fill(0.toChar()); encrypted.fill(0) }
+                                    }
+                                    restorePreview = snapshot
+                                    status = "已读取备份，尚未写入本机。"
+""" + ui[end:]
+ui = ui.replace("val scope = rememberCoroutineScope()", """val scope = rememberCoroutineScope()
+    var restorePreview by remember { mutableStateOf<com.dualai.app.data.local.BackupPreview?>(null) }""")
+ui = ui.replace("it.readBytes()", "com.dualai.app.data.local.readBackup(it)")
+ui = ui.replace('Text("导入并恢复备份")','Text("选择备份并预览")').replace('恢复失败：','读取备份失败：')
+ui = ui.replace('Text("继续")','Text(if (backupAction == "import") "查看预览" else "继续")')
+dialog = """
+    restorePreview?.let { snapshot ->
+        val cancel = {
+            snapshot.discard()
+            restorePreview = null
+            status = "已取消恢复，本机数据未变。"
+        }
+        AlertDialog(
+            onDismissRequest = cancel,
+            title = { Text("恢复前核对") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(snapshot.summary) } },
+            dismissButton = { TextButton(onClick = cancel) { Text("取消") } },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    if (!busy && restorePreview === snapshot) {
+                        restorePreview = null
+                        busy = true
+                        status = "正在合并记录…"
+                        scope.launch {
+                            var committed = false
+                            try {
+                                val result = withContext(Dispatchers.IO) { snapshot.confirm() }
+                                committed = true
+""" + done + """
+                            } catch (error: Exception) {
+                                status = if (committed) "数据已合并，设置刷新失败，请重新打开应用。"
+                                    else "恢复未完成，未写入本次记录。" + (error.message ?: "请重新预览")
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                }) { Text("确认合并") }
+            }
+        )
+    }
+"""
+assert '    if (showPasswordDialog) {' in ui and "repository.importBackup" not in ui
+settings.write_text(ui.replace("    if (showPasswordDialog) {",dialog+"    if (showPasswordDialog) {"),encoding="utf-8")
+previewTest = root.parent / "test/java/com/dualai/app/data/local/BackupPreviewTest.kt"
+previewTest.write_text("""package com.dualai.app.data.local
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class BackupPreviewTest {
+    private val result = BackupImportSummary(1,0,0,0,0,0,false,0)
+    @Test fun confirmedExactlyOnce() {
+        var writes = 0
+        val preview = BackupPreview("preview") { writes++; result }
+        assertEquals(0, writes)
+        assertEquals(result, runBlocking { preview.confirm() })
+        assertTrue(runCatching { runBlocking { preview.confirm() } }.isFailure)
+        assertEquals(1, writes)
+    }
+    @Test fun cancelNeverWrites() {
+        var writes = 0
+        val preview = BackupPreview("preview") { writes++; result }
+        preview.discard()
+        assertTrue(runCatching { runBlocking { preview.confirm() } }.isFailure)
+        assertEquals(0, writes)
+    }
+    @Test fun failureRequiresNewPreview() {
+        var tries = 0
+        val preview = BackupPreview("preview") { tries++; error("conflict") }
+        repeat(2) { assertTrue(runCatching { runBlocking { preview.confirm() } }.isFailure) }
+        assertEquals(1, tries)
+    }
+    @Test fun acceptsExactLimit() {
+        val data = ByteArray(9000) { it.toByte() }
+        assertArrayEquals(data, readBackup(data.inputStream(), data.size))
+    }
+    @Test(expected=IllegalArgumentException::class) fun rejectsOversize() {
+        readBackup(ByteArray(9001).inputStream(),9000)
+    }
+    @Test(expected=IllegalArgumentException::class) fun rejectsEmpty() {
+        readBackup(ByteArray(0).inputStream())
+    }
+}
+""",encoding="utf-8")
