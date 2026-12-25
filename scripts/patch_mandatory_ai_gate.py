@@ -20,7 +20,7 @@ def patch_last(path, old, new, label):
     path.write_text(source[:index] + new + source[index + len(old):], encoding="utf-8")
 
 entities = BASE / "app/src/main/java/com/dualai/app/data/local/Entities.kt"
-patch(entities, '@Entity(\ntableName = "number_preferences",', '''@Entity(tableName = "ai_analysis_gates")
+patch(entities, '@Entity(\n    tableName = "number_preferences",', '''@Entity(tableName = "ai_analysis_gates")
 data class AiAnalysisGateEntity(
     @PrimaryKey val game: String,
     val fingerprint: String,
