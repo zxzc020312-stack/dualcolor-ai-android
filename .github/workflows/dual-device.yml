@@ -12,13 +12,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35]
+        api: [23, 30, 35]
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: dual-ai-v1.0-alpha03-debug-apk
+          path: previous
           run-id: 51766845554
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: dual-ai-v1.0-alpha03-debug-apk
+          run-id: 51771571552
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Test release on Android API ${{ matrix.api }}
         run: |
@@ -27,6 +33,7 @@ jobs:
           if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
           keytool -genkeypair -alias smoke -keystore /tmp/test.p12 -storepass android -keyalg RSA -validity 2 -dname CN=Emulator
           java -jar app/build/outputs/apk/release/apksigner.jar sign --ks /tmp/test.p12 --ks-pass pass:android --out /tmp/check.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          java -jar app/build/outputs/apk/release/apksigner.jar sign --ks /tmp/test.p12 --ks-pass pass:android --out /tmp/old.apk previous/app/build/outputs/apk/release/app-release-unsigned.apk
           sdkmanager "emulator" "system-images;android-${{ matrix.api }};google_apis;x86_64" >/tmp/sdk
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
@@ -44,7 +51,7 @@ jobs:
           timeout 140 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb shell input keyevent 82
-          adb install -g /tmp/check.apk
+          adb install -g /tmp/old.apk
           adb shell am start -W -n com.dualai.app/.MainActivity
           sleep 10
           python3 - <<'PY'
@@ -64,6 +71,24 @@ jobs:
                   print([n.get("text")[:24] for n in page.iter("node") if n.get("text")],flush=True)
                   adb("input","swipe",470,1450,470,830,530)
               raise Exception(label)
+          tap("选号")
+          tap("自定义生成")
+          tap("生成方案")
+          tap("保存到 A")
+          tap("确认写入A")
+          tap("看号码",False)
+          if ${{ matrix.api }}>=30:adb("am","send-trim-memory","com.dualai.app","RUNNING_CRITICAL")
+          adb("am","force-stop","com.dualai.app")
+          s.run(["adb","install","-r","-g","/tmp/check.apk"],check=True,timeout=100)
+          adb("am","start","-W","-n","com.dualai.app/.MainActivity")
+          time.sleep(7)
+          tap("V1.1.0",False)
+          tap("选号")
+          tap("看号码",False)
+          if ${{ matrix.api }}==23:quit()
+          adb("am","force-stop","com.dualai.app")
+          adb("am","start","-W","-n","com.dualai.app/.MainActivity")
+          time.sleep(5)
           tap("选号")
           tap("超级大乐透")
           tap("生成 5 注")
