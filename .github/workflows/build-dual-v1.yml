@@ -12,6 +12,7 @@ on:
       - "scripts/patch_lottery_source_reliability.py"
       - "scripts/patch_zone_strategy.py"
       - "scripts/patch_shape_metrics.py"
+      - "scripts/patch_android_test_compat.py"
       - "scripts/export_source_audit.py"
   workflow_dispatch:
 
@@ -89,6 +90,9 @@ jobs:
 
       - name: Integrate combination shape analytics for both lottery zones
         run: python3 scripts/patch_shape_metrics.py
+
+      - name: Fix Android 17 Espresso test compatibility
+        run: python3 scripts/patch_android_test_compat.py
 
       - name: Package complete patched Android source
         run: |
