@@ -126,5 +126,5 @@ if common.exists():
     if disclosure not in source:
         if anchor not in source:
             raise SystemExit("Could not find TopResults detail anchor for first-prize disclosure.")
-        source = source.replace(anchor, anchor + "\\n" + disclosure, 1)
+        source = source.replace(anchor, anchor + "\n" + disclosure, 1)
         common.write_text(source, encoding="utf-8")
