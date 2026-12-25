@@ -11,3 +11,5 @@ patch = Path("scripts/patch_device_test_wait.py").read_text(encoding="utf-8")
 exec(compile(patch, "scripts/patch_device_test_wait.py", "exec"), {"__name__": "__main__"})
 patch = Path("scripts/patch_first_prize_primary.py").read_text(encoding="utf-8")
 exec(compile(patch, "scripts/patch_first_prize_primary.py", "exec"), {"__name__": "__main__"})
+
+# Updated endpoint patch adds an end-to-end second-prize-only governance regression.
