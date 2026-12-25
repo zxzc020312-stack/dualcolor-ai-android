@@ -73,6 +73,7 @@ if device_test.exists():
         if close < 0:
             raise SystemExit("Could not find DeviceTest class closing brace.")
         updated = updated[:close] + "\n" + test + updated[close:]
+        device_test.write_text(updated, encoding="utf-8")
 
 else:
     raise SystemExit("DeviceTest.kt was not found in the extracted Android source.")
