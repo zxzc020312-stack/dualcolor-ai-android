@@ -159,10 +159,16 @@ object AiAnalysisGate {
 
 sync_repo = BASE / "app/src/main/java/com/dualai/app/data/local/DrawSyncRepository.kt"
 patch(sync_repo,
+    '    suspend fun sync(game: LotteryGame, limit: Int): DrawSyncSummary = locks.getValue(game).withLock { update(game,limit) }',
+    '''    suspend fun sync(game: LotteryGame, limit: Int): DrawSyncSummary = locks.getValue(game).withLock {
+        database.aiAnalysisGateDao().invalidate(game.name)
+        update(game,limit)
+    }''',
+    "sync invalidates AI preflight before network attempt")
+patch(sync_repo,
+    '        database.aiAnalysisGateDao().invalidate(game.name)\n        return DrawSyncSummary(report, inserted, confirmed, conflicts.distinct(), settled, warnings)',
     '        return DrawSyncSummary(report, inserted, confirmed, conflicts.distinct(), settled, warnings)',
-    '''        database.aiAnalysisGateDao().invalidate(game.name)
-        return DrawSyncSummary(report, inserted, confirmed, conflicts.distinct(), settled, warnings)''',
-    "sync invalidates AI preflight")
+    "remove end-of-sync invalidation")
 
 selection = BASE / "app/src/main/java/com/dualai/app/ui/screens/SelectionScreen.kt"
 patch(selection,
@@ -437,6 +443,11 @@ patch(selection,
     'Text("正式方案已由数学覆盖引擎独立生成。A-H提供号码层面的赞成、反对、待定意见，R提供同注数随机对照；当前没有模型获得正式预测影响权重。")',
     'Text(if (tickets.isEmpty()) "这是正式选号前置分析，尚未生成正式组合。A-H提供号码层面的赞成、反对、待定意见，R提供同注数随机对照；当前没有模型获得正式预测影响权重。" else "正式方案已由数学覆盖引擎独立生成。A-H提供号码层面的赞成、反对、待定意见，R提供同注数随机对照；当前没有模型获得正式预测影响权重。")',
     "preflight panel wording")
+
+patch(home,
+    '                                syncMessage = "更新失败：${error.message ?: "请检查网络后重试"}。已保存的历史数据不会删除。"',
+    '                                syncMessage = "更新失败：${error.message ?: "请检查网络后重试"}。已保存的历史数据不会删除。\\nAI前置分析状态已重置；重新联网核验后，请在正式选号前运行A-H+R分析。"',
+    "home sync failure explains gate reset")
 
 settings = BASE / "app/src/main/java/com/dualai/app/ui/screens/SettingsScreen.kt"
 old_manual = '''        SectionCard("使用说明 · 从更新到复盘") {
