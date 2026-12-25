@@ -81,7 +81,7 @@ jobs:
       - name: Restore missing V1.0 user-facing features
         run: python3 scripts/patch_missing_v1_features.py
 
-      - name: Repair lottery data feeds and strengthen network acceptance
+      - name: Repair lottery feeds, accept verified backups and test offline fallback
         run: python3 scripts/patch_lottery_source_reliability.py
 
       - name: Integrate DLT seven-zone research strategy
