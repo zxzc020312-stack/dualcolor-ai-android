@@ -28,6 +28,29 @@ replace_required(
     "accurate sync disclosure in home screen"
 )
 
+replace_required(
+    home,
+    '''                val isVerified = draw.verified && draw.confirmedBy.isNotBlank()
+''',
+    '''                val isVerified = draw.verified && draw.confirmedBy.isNotBlank()
+                val officialSourceId = if (game == LotteryGame.SSQ) "cwl.gov.cn" else "sporttery.cn"
+                val hasOfficialPrimary = draw.confirmedBy.split(",").any { it.trim() == officialSourceId }
+''',
+    "official versus backup verification label state"
+)
+replace_required(
+    home,
+    '''                    if (isVerified) "来源核验通过" else "待核验数据：仅供查看，不参与模型、回测或判奖",
+''',
+    '''                    when {
+                        !isVerified -> "待核验数据：仅供查看，不参与模型、回测或判奖"
+                        hasOfficialPrimary -> "官方主源通过校验"
+                        else -> "备用来源运营方交叉核对（上游独立性未验证）"
+                    },
+''',
+    "truthful recent draw verification label"
+)
+
 # 17500 publishes the two feeds with the _asc suffix, not /ssq.txt or /dlt.txt.
 replace_required(
     data,
