@@ -1,6 +1,6 @@
 from pathlib import Path
 
-# Keep DLT zone-pool sizing tied to the requested ticket count; do not silently relax user constraints.
+# Keep DLT zone-pool sizing tied to requested ticket count; API 37 validation also runs with 16 KB pages.
 
 project = Path("dual_source/DUAL_AI_V1.0_Android")
 main = project / "app/src/main/java/com/dualai/app"
