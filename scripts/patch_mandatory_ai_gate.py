@@ -539,6 +539,12 @@ class AiAnalysisGateTest {
 }
 ''', encoding="utf-8")
 
+backup = BASE / "app/src/main/java/com/dualai/app/data/local/BackupRepository.kt"
+patch(backup,
+    '                val backtestIds = if (backtestRows.isEmpty()) emptyList() else database.backtestRunDao().importAll(backtestRows)\n                listOf(ticketIds.count',
+    '                val backtestIds = if (backtestRows.isEmpty()) emptyList() else database.backtestRunDao().importAll(backtestRows)\n                LotteryGame.values().forEach { database.aiAnalysisGateDao().invalidate(it.name) }\n                listOf(ticketIds.count',
+    "backup restore invalidates mandatory AI preflight")
+
 device_test = BASE / "app/src/androidTest/java/com/dualai/app/DeviceTest.kt"
 device_test_block = '''    @Test fun formalSelectionRequiresCurrentAiPreflight() {
         awaitText("首页")
@@ -609,32 +615,124 @@ patch(device_test,
     device_test_block + '    @Test fun encryptedBackup() {',
     "device test enforces AI preflight before formal selection")
 
+patch(device_test,
+    '            val id=dao.insert(row)\n            val repo=BackupRepository(db)',
+    '''            val id=dao.insert(row)
+            val gateDao=db.aiAnalysisGateDao()
+            gateDao.upsert(AiAnalysisGateEntity(
+                game="SSQ", fingerprint="a".repeat(64), cutoffIssue="2026001",
+                drawCount=20, ticketCount=5, modelCount=8, randomBaselineCount=5,
+                completedAt=1L, summary="pre-restore test"
+            ))
+            val repo=BackupRepository(db)''',
+    "backup test seeds AI gate")
+patch(device_test,
+    '            check(dao.exportAll().any { it.paidPrizeFen==1212L && it.amountFen==400 })',
+    '            check(dao.exportAll().any { it.paidPrizeFen==1212L && it.amountFen==400 })\n            check(gateDao.get("SSQ") == null) { "备份恢复后必须重新运行AI前置分析" }',
+    "backup restore invalidates AI gate")
+
 audit = Path("scripts/export_source_audit.py")
 patch(audit,
     '    Path("scripts/patch_paired_first_prize_ci.py"),',
     '    Path("scripts/patch_paired_first_prize_ci.py"),\n    Path("scripts/patch_mandatory_ai_gate.py"),',
     "source audit includes mandatory AI gate patch")
 
-def append_ci_update(path, marker, section):
-    source = path.read_text(encoding="utf-8") if path.exists() else ""
-    if marker not in source:
-        path.write_text(source.rstrip() + "\n\n" + marker + "\n\n" + section.strip() + "\n", encoding="utf-8")
+(BASE / "BUILD_STATUS.txt").write_text("""DUAL AI V1.1.0 — 当前构建与交付状态
+====================================
 
-ci_marker = "LATEST_CI_VALIDATION_E327"
-ci_section = """LATEST_CI_VALIDATION_E327
+应用信息
+--------
+- applicationId：com.dualai.app
+- versionCode：11
+- versionName：1.1.0
+- minSdk：23（Android 6.0）
+- targetSdk：35
+- 原生 Kotlin + Jetpack Compose 安卓应用；不是网页壳。
+- 快速注数：5 / 10 / 20 / 30。
+- 本地优先；加密备份/恢复；不自动购票。
 
-最新 GitHub Actions Android 验收（提交 e327a6c，2026-12-25 UTC）：
-- Android Gradle 完整构建通过；生成通用 Debug APK 与可直接安装的测试签名 Release APK。
-- 包信息：applicationId=com.dualai.app，versionCode=11，versionName=1.1.0，minSdk=23（Android 6.0），targetSdk=35。
-- APK 使用 Android Debug 证书签名，仅用于测试安装；不是正式商店发布签名。
-- 16 KB APK ZIP alignment 检查通过；Android 17（API 37，16 KB 页）启动与自动化测试通过。
-- Android 17 模拟器：8 项 DeviceTest，0 失败、0 错误、1 项跳过（相机专项只在 API 35 执行）。
-- Android 15（API 35）模拟器：CameraX 相机专项 1 项通过。
-- 已通过用例包括：AI 前置门槛、号码生成与保存、严格滚动回测测试、离线 OCR、加密备份/恢复、网络来源信任流程。
-- 仍未完成：Redmi K80 等实体手机验收；真实官方/备用开奖端点长期可用性与多源独立性核验；完整真实历史数据滚动回测；证明任一模型稳定优于同注数随机基准；正式生产签名与商店合规发布。
-- 不得把模型分数、历史冷热或模型共识称为一等奖预测准确率；公平随机开奖的理论概率不因历史走势改变。
-"""
-append_ci_update(BASE / "BUILD_STATUS.txt", ci_marker, ci_section)
-append_ci_update(BASE / "TEST_REPORT.md", ci_marker, ci_section)
+已实现的核心能力
+----------------
+- 双色球、大乐透独立规则、奖级核对、单注概率和多注一等奖/任意奖精确覆盖。
+- A-H八个研究模型与同注数R随机基准；逐号意见、模型竞争、挑战审查和严格滚动回测。
+- 正式选号强制AI前置门槛：必须先运行A-H+R；开奖数据、规则版本、注数、固号/弃号条件变化后，旧授权失效。
+- 开奖同步开始和结束都会清除旧AI授权；备份恢复也清除旧授权，必须重新分析。
+- 开奖前预测锁定、数据与规则快照哈希、开奖后结算和模型/随机基准配对比较。
+- 官方主源与500.com、17500.cn备用数据源；冲突数据隔离，不将未核验记录用于模型。
+- CameraX拍照、预览、重拍、清除；离线OCR待确认后写入。
+- 固号/弃号周期、预算保护、购买记录、历史分析和加密备份。
+
+最新CI验收
+-----------
+- 完整Android Gradle构建通过；通用Debug APK和测试签名Release APK均已生成。
+- APK签名验证通过；16 KB APK ZIP alignment检查通过。
+- Android 17（API 37，16 KB页）模拟器：8项DeviceTest，0失败、0错误、1项跳过（相机专项只在API 35执行）。
+- Android 15（API 35）模拟器：CameraX相机专项1项通过。
+- 143项JVM单元测试通过，0失败、0错误。
+- AI前置门槛端到端测试通过：先锁住正式选号，运行A-H+R后解锁；实际生成正式组合并显示一等奖概率；开奖证据变化后旧方案失效。
+- 加密备份/恢复、离线OCR、购买记录、号码生成、历史回测和网络来源信任自动化测试通过。
+- 实网测试窗口内，500.com与17500.cn可访问；双色球和大乐透各取得120期经两个来源组交叉核验的数据。官方主源本次分别返回HTTP 403和HTTP 567；这是单次测试结果，不代表长期可用性。
+- 一次实际数据滚动回测：每种彩票120期已核验历史、20个目标期、0跳过；A-H与R随机基准均未命中一等奖或二等奖，BH校正p值均为1.0000。当前没有证据证明模型优于随机。
+
+尚未完成/不能宣称完成
+--------------------
+- 尚未在Redmi K80等实体手机上安装验收；模拟器测试不能替代真机测试。
+- 官方数据端点的长期可用性、备用来源的上游数据独立性仍需持续验证。
+- 120期训练历史、20个目标期只是初步实测样本，不等于完整长期历史回测，也不足以证明或否定长期预测优势。
+- 目前没有任何A-H模型被证明能稳定提高公平随机开奖的一等奖概率；模型分数、冷热趋势和模型共识不等于中奖概率。
+- APK当前使用Android Debug测试证书签名，不是正式商店生产签名；隐私、权限、商店合规审查和正式发布尚未完成。
+- 购买方案、概率和模型分析仅供辅助决策，不保证中奖，也不会自动购票。
+""", encoding="utf-8")
+
+(BASE / "TEST_REPORT.md").write_text("""# DUAL AI V1.1.0 — 最新CI测试报告
+
+## 构建信息
+- applicationId：com.dualai.app
+- versionCode：11
+- versionName：1.1.0
+- minSdk：23（Android 6.0）
+- targetSdk：35
+- Android Gradle构建、Debug APK、测试签名Release APK：通过。
+- APK签名验证：通过。
+- 16 KB APK ZIP alignment：通过。
+
+## 自动化测试
+| 环境/项目 | 结果 |
+|---|---:|
+| JVM单元测试 | 143通过，0失败 |
+| Android 17 / API 37 DeviceTest | 8项，0失败、0错误、1项跳过 |
+| Android 15 / API 35 CameraX专项 | 1项通过 |
+| AI前置门槛与正式组合生成 | 通过 |
+| 离线OCR | 通过 |
+| 加密备份/恢复 | 通过 |
+| 号码生成与保存 | 通过 |
+| 严格滚动回测测试 | 通过 |
+| 网络来源信任流程 | 通过 |
+
+Android 17中的相机专用测试因测试设计而跳过；相机专项在Android 15/API 35模拟器单独执行并通过。
+
+## AI正式选号门槛
+端到端测试验证：
+1. 未完成AI分析时，正式选号按钮保持禁用。
+2. 运行A-H八个研究模型和R同注数随机对照后，正式选号解锁。
+3. 点击正式生成后，组合结果与一等奖概率面板实际出现。
+4. 开奖证据发生变化后，旧分析授权和旧组合失效，必须重新分析。
+5. 固号/弃号和注数变化通过指纹单元测试验证会改变授权指纹。
+6. 开奖同步开始/结束时，以及备份恢复后，清除旧授权。
+
+## 实网数据与回测（单次CI测试窗口）
+- 双色球、大乐透各取得120期已核验、交叉确认历史数据。
+- 500.com、17500.cn在本次测试中可访问；官方主源本次分别返回HTTP 403、HTTP 567。
+- 每种彩票进行20个目标期滚动回测，训练数据严格早于目标期，0跳过。
+- A-H与R随机基准均未命中一等奖或二等奖，BH校正p值均为1.0000。
+- 该样本不构成模型优于随机的证据；不得据此宣称提高一等奖概率。
+
+## 仍需真机/长期验证
+- Redmi K80及其他品牌实体设备的安装、相机、OCR、联网、性能和低内存验收。
+- 官方和备用数据源长期稳定性，以及备用来源上游数据是否真正独立。
+- 更长时间、更大样本的真实历史滚动回测和前瞻开奖前锁定评估。
+- 正式生产签名、隐私/权限审查、应用商店合规和正式发布。
+- 任何模型均未被证明能预测公平随机开奖；理论一等奖概率仍由去重后的有效投注组合数决定。
+""", encoding="utf-8")
 
 print("MANDATORY_AI_PREFLIGHT_GATE_PATCH_OK")
