@@ -199,6 +199,24 @@ replace_required(
 )
 replace_required(
     reconcile,
+    '    val independenceGroupBySource: Map<String, String> = emptyMap()',
+    '    val providerGroupBySource: Map<String, String> = emptyMap()',
+    "rename source independence map to provider map"
+)
+replace_required(
+    reconcile,
+    'policy.independenceGroupBySource[it]',
+    'policy.providerGroupBySource[it]',
+    "use provider grouping map"
+)
+replace_required(
+    data,
+    'independenceGroupBySource = mapOf(',
+    'providerGroupBySource = mapOf(',
+    "rename default source provider grouping"
+)
+replace_required(
+    reconcile,
     '                chosen, "已通过${independentGroups.size}个独立来源组核验"\n',
     '                chosen, if (hasOfficialPrimary) "官方主源通过期号、日期、号码和摘要校验；备用来源对照另行记录" else "已通过${providerGroups.size}个不同来源运营方交叉核对；上游独立性尚未验证"\n',
     "truthful cross-check detail"
