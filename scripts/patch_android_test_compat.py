@@ -79,10 +79,18 @@ if device_test.exists():
     # Saving/restoring slot A is covered by savedPlanSurvivesActivityRecreation.
     # Keep this smoke test focused on generation, game switching and camera; the
     # save button can be conditionally hidden while a generated plan is stale.
-    select_save_pattern = r'(@Test fun selectAndCapture\\(\\)\\s*\\{.*?        awaitText\\("一、二等奖联合覆盖"\\)\\n).*?        awaitText\\("A 已保存"\\)\\n'
-    updated, save_count = re.subn(select_save_pattern, r"\\1", updated, count=1, flags=re.S)
-    if save_count != 1:
+    select_start = updated.index("    @Test fun selectAndCapture() {")
+    select_end = updated.index("\\n    }", select_start)
+    select_block = updated[select_start:select_end]
+    save_flow = """        ui.onNodeWithText("保存到 A").performScrollTo().performClick()
+        awaitText("确认写入A")
+        ui.onNodeWithText("确认写入A").performScrollTo().performClick()
+        awaitText("A 已保存")
+"""
+    if save_flow not in select_block:
         raise SystemExit("Could not isolate the save flow from selectAndCapture smoke test.")
+    select_block = select_block.replace(save_flow, "", 1)
+    updated = updated[:select_start] + select_block + updated[select_end:]
 
     device_test.write_text(updated, encoding="utf-8")
     print("Android device test now verifies saved-plan persistence across Activity recreation.")
