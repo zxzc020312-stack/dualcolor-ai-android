@@ -92,7 +92,30 @@ jobs:
 
       - name: Package complete patched Android source
         run: |
-          cp BUILD_DUAL_V1.md dual_source/DUAL_AI_V1.0_Android/BUILD_DUAL_V1.md
+          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.0.md <<'EOF'
+          # DUAL AI V1.1.0 Android Source
+
+          This is the complete patched native Android project used by the CI build. It includes the application code, resources, offline OCR integration, local database, probability and portfolio-coverage engines, model experiments, and regression tests. The patch scripts are not required to build this extracted project.
+
+          ## Build environment
+          - Android Studio with JDK 17
+          - Android SDK Platform 35 and Build Tools 35.0.0
+          - Gradle wrapper 8.11.1
+          - Minimum Android version: 6.0 (API 23)
+          - Compile/target SDK: 35
+
+          ## Build commands
+          - Unit tests: `./gradlew :app:testDebugUnitTest`
+          - Debug APK: `./gradlew :app:assembleDebug`
+          - Release APK: `./gradlew :app:assembleRelease` (unsigned; sign with your own private release keystore)
+
+          Debug package ID: `com.dualai.app.debug.alpha03`.
+          Release package ID: `com.dualai.app`.
+
+          User data is stored locally. Export an in-app encrypted backup before uninstalling or changing signing keys. Never commit keystores, passwords, or personal lottery records to source control.
+
+          Lottery model scores and historical patterns are experimental research signals, not probabilities or guarantees. Exact theoretical odds and unique-ticket coverage are calculated separately.
+          EOF
           cd dual_source
           zip -qr ../DUAL_AI_V1.1.0_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
 
