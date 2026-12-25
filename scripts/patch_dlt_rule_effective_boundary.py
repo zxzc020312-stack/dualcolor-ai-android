@@ -1,0 +1,64 @@
+from pathlib import Path
+
+def edit(rel, replacements):
+    path = Path("dual_source/DUAL_AI_V1.0_Android") / rel
+    source = path.read_text(encoding="utf-8")
+    for old, new in replacements:
+        if old in source:
+            source = source.replace(old, new, 1)
+        elif new not in source:
+            raise SystemExit("Anchor missing in " + rel + ": " + old[:100])
+    path.write_text(source, encoding="utf-8")
+
+edit("app/src/main/java/com/dualai/app/domain/rules/OfficialRules.kt", [
+    ('object OfficialRules {\n', '''object OfficialRules {
+    const val DLT_2026_EFFECTIVE_ISSUE = "2026014"
+    const val DLT_2026_EFFECTIVE_DRAW_DATE = "2026-02-02"
+
+    /** The 2026 DLT rules start with issue 26014; require the matching draw date too. */
+    fun isDlt2026Draw(issue: String, drawDate: String): Boolean =
+        issue >= DLT_2026_EFFECTIVE_ISSUE && drawDate.take(10) >= DLT_2026_EFFECTIVE_DRAW_DATE
+
+''')
+])
+
+edit("app/src/main/java/com/dualaI/app/domain/engine/TicketPrizeChecker.kt", []) if False else None
+edit("app/src/main/java/com/dualai/app/domain/engine/TicketPrizeChecker.kt", [
+    ('import com.dualai.app.domain.rules.AwardTier\n', 'import com.dualai.app.domain.rules.AwardTier\nimport com.dualai.app.domain.rules.OfficialRules\n'),
+    ('    private const val DLT_NEW_RULE_DATE = "2026-01-31"\n', ''),
+    ('LotteryGame.DLT -> checkDlt(frontHits, backHits, draw.drawDate)', 'LotteryGame.DLT -> checkDlt(frontHits, backHits, draw.issue, draw.drawDate)'),
+    ('private fun checkDlt(frontHits: Int, backHits: Int, drawDate: String): TicketPrizeCheck {\n        if (drawDate < DLT_NEW_RULE_DATE) {',
+     'private fun checkDlt(frontHits: Int, backHits: Int, issue: String, drawDate: String): TicketPrizeCheck {\n        if (!OfficialRules.isDlt2026Draw(issue, drawDate)) {'),
+    ('"该期属于2026-01-31之前的大乐透旧规则，当前自动核对暂不判奖，避免误判。"',
+     '"该期未同时达到第26014期及2026-02-02开奖日期的新规边界，暂不自动判奖，避免误判。"')
+])
+
+edit("app/src/main/java/com/dualai/app/domain/engine/RollingBacktestEngine.kt", [
+    ('import com.dualai.app.domain.model.LotteryGame\n', 'import com.dualai.app.domain.model.LotteryGame\nimport com.dualai.app.domain.rules.OfficialRules\n'),
+    ('LotteryGame.DLT -> draw.drawDate >= "2026-01-31"', 'LotteryGame.DLT -> OfficialRules.isDlt2026Draw(draw.issue, draw.drawDate)')
+])
+
+edit("app/src/test/java/com/dualai/app/domain/engine/TicketPrizeCheckerTest.kt", [
+    ('draw(LotteryGame.DLT, "2026014", "2026-01-31", listOf(1,2,3,4,5), listOf(6,7))',
+     'draw(LotteryGame.DLT, "2026014", "2026-02-02", listOf(1,2,3,4,5), listOf(6,7))'),
+    ('draw(LotteryGame.DLT, "2026013", "2026-01-28", listOf(1,2,3,4,5), listOf(6,7))',
+     'draw(LotteryGame.DLT, "2026013", "2026-01-31", listOf(1,2,3,4,5), listOf(6,7))')
+])
+test_path = Path("dual_source/DUAL_AI_V1.0_Android/app/src/test/java/com/dualai/app/domain/engine/TicketPrizeCheckerTest.kt")
+test_source = test_path.read_text(encoding="utf-8")
+anchor = '''        assertEquals(AwardTier.FIRST, first.tier)
+        assertEquals(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, legacy.status)
+'''
+addition = '''        assertEquals(AwardTier.FIRST, first.tier)
+        assertEquals(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, legacy.status)
+        val issueTooEarly = TicketPrizeChecker.check(ticket, draw(LotteryGame.DLT, "2026013", "2026-02-02", listOf(1,2,3,4,5), listOf(6,7)))
+        val dateTooEarly = TicketPrizeChecker.check(ticket, draw(LotteryGame.DLT, "2026014", "2026-01-31", listOf(1,2,3,4,5), listOf(6,7)))
+        assertEquals(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, issueTooEarly.status)
+        assertEquals(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, dateTooEarly.status)
+'''
+if anchor in test_source:
+    test_source = test_source.replace(anchor, addition, 1)
+elif addition not in test_source:
+    raise SystemExit("DLT rule boundary test anchor missing")
+test_path.write_text(test_source, encoding="utf-8")
+print("DLT_ISSUE_AND_DRAW_DATE_RULE_BOUNDARY_PATCH_OK")
