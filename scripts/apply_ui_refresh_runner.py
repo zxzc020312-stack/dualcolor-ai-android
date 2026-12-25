@@ -28,3 +28,5 @@ patch = Path("scripts/patch_dlt_rule_effective_boundary.py").read_text(encoding=
 exec(compile(patch, "scripts/patch_dlt_rule_effective_boundary.py", "exec"), {"__name__": "__main__"})
 patch = Path("scripts/patch_selection_camera_test_split.py").read_text(encoding="utf-8")
 exec(compile(patch, "scripts/patch_selection_camera_test_split.py", "exec"), {"__name__": "__main__"})
+patch = Path("scripts/patch_device_ui_test_recreation.py").read_text(encoding="utf-8")
+exec(compile(patch, "scripts/patch_device_ui_test_recreation.py", "exec"), {"__name__": "__main__"})
