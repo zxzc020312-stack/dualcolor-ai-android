@@ -10,3 +10,51 @@ if new not in content:
         raise SystemExit("Expected Espresso 3.6.1 dependency anchor not found")
     gradle.write_text(content.replace(old, new, 1), encoding="utf-8")
 print("Android 17 instrumentation compatibility: explicitly pin Espresso 3.7.0.")
+
+
+# Replace the repeated-generation smoke loop with a real saved-plan persistence test.
+# Four back-to-back expensive UI generations were timing-sensitive on the Android 17
+# emulator and did not verify that anything was actually restored after recreation.
+import re
+
+device_test = project / "app/src/androidTest/java/com/dualai/app/DeviceTest.kt"
+if device_test.exists():
+    source = device_test.read_text(encoding="utf-8")
+    pattern = r"    @Test fun memoryAndRestore\(\)\s*\{.*?\n    \}"
+    replacement = """    @Test fun savedPlanSurvivesActivityRecreation(){
+        awaitText("首页")
+        ui.onNodeWithText("选号").performClick()
+        awaitText("自定义生成")
+        ui.onNodeWithText("自定义生成").performClick()
+        awaitText("生成方案")
+        ui.onNodeWithText("生成方案").performScrollTo().performClick()
+        awaitText("一、二等奖联合覆盖")
+        ui.onNodeWithText("保存到 A").performScrollTo().performClick()
+        awaitText("确认写入A")
+        ui.onNodeWithText("确认写入A").performScrollTo().performClick()
+        awaitText("A 已保存")
+
+        ui.activityRule.scenario.recreate()
+
+        awaitText("首页")
+        ui.onNodeWithText("选号").performClick()
+        awaitText("自定义生成")
+        ui.onNodeWithText("自定义生成").performClick()
+        awaitText("生成方案")
+        ui.onNodeWithText("生成方案").performScrollTo().performClick()
+        awaitText("一、二等奖联合覆盖")
+        ui.waitUntil(60000) {
+            ui.onAllNodes(hasText("A · 5 注", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        awaitText("看号码")
+        ui.onNodeWithText("看号码").performScrollTo().performClick()
+        awaitText("收起")
+        android.util.Log.i("DualMemoryTest", "SAVED_PLAN_RESTORED_AFTER_ACTIVITY_RECREATION")
+    }"""
+    updated, count = re.subn(pattern, replacement, source, count=1, flags=re.S)
+    if count != 1:
+        raise SystemExit("Could not replace the flaky memoryAndRestore instrumentation test.")
+    device_test.write_text(updated, encoding="utf-8")
+    print("Android device test now verifies saved-plan persistence across Activity recreation.")
+else:
+    raise SystemExit("DeviceTest.kt was not found in the extracted Android source.")
