@@ -32,3 +32,15 @@ if models.exists():
     models.write_text(source, encoding="utf-8")
 
 print("V1.1.2 UI safety patch applied.")
+
+# The V1.1.2 artifact must identify itself as V1.1.2 in Android package metadata.
+gradle = Path("dual_source/DUAL_AI_V1.0_Android/app/build.gradle.kts")
+if gradle.exists():
+    source = gradle.read_text(encoding="utf-8")
+    if 'versionName = "1.1.1"' in source:
+        source = source.replace('versionName = "1.1.1"', 'versionName = "1.1.2"', 1)
+    if "versionCode = 12" in source:
+        source = source.replace("versionCode = 12", "versionCode = 13", 1)
+    if 'versionName = "1.1.2"' not in source or "versionCode = 13" not in source:
+        raise SystemExit("V1.1.2 Android version metadata was not updated as expected.")
+    gradle.write_text(source, encoding="utf-8")
