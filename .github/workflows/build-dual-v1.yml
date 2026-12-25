@@ -13,6 +13,7 @@ on:
       - "scripts/patch_zone_strategy.py"
       - "scripts/patch_shape_metrics.py"
       - "scripts/patch_android_test_compat.py"
+      - "scripts/patch_android17_camera_fallback.py"
       - "scripts/export_source_audit.py"
   workflow_dispatch:
 
@@ -93,6 +94,9 @@ jobs:
 
       - name: Fix Android 17 Espresso test compatibility
         run: python3 scripts/patch_android_test_compat.py
+
+      - name: Add graceful camera fallback and device-aware test
+        run: python3 scripts/patch_android17_camera_fallback.py
 
       - name: Package complete patched Android source
         run: |
@@ -201,7 +205,7 @@ jobs:
           emulator -list-avds
           emulator -list-avds | grep -F DualCheck
           adb start-server
-          emulator -avd DualCheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated > /tmp/dual-avd.log 2>&1 &
+          emulator -avd DualCheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated -camera-front emulated > /tmp/dual-avd.log 2>&1 &
           trap 'tail -25 /tmp/dual-avd.log; timeout 8 adb logcat -b crash -d | tail -60; timeout 8 adb emu kill || true' EXIT
           pid=$!; sleep 7; kill -0 $pid
           timeout 170 adb wait-for-device
