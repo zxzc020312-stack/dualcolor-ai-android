@@ -251,7 +251,7 @@ jobs:
             kill -9 "$emulator_pid" 2>/dev/null || true
             wait "$emulator_pid" 2>/dev/null || true
           }
-          trap 'tail -25 /tmp/dual-avd.log; tail -25 /tmp/dual-camera-avd.log 2>/dev/null || true; timeout 8 adb logcat -b crash -d | tail -60; timeout 8 adb -s emulator-5554 emu kill || true; kill "${pid:-}" "${pid2:-}" 2>/dev/null || true' EXIT
+          trap 'set +e; tail -25 /tmp/dual-avd.log 2>/dev/null || true; tail -25 /tmp/dual-camera-avd.log 2>/dev/null || true; timeout 8 adb logcat -b crash -d | tail -60 || true; timeout 8 adb -s emulator-5554 emu kill || true; kill "${pid:-}" "${pid2:-}" 2>/dev/null || true' EXIT
           pid=$!; sleep 7; kill -0 $pid
           timeout 170 adb wait-for-device
           timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
