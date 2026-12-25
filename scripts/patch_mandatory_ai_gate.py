@@ -162,7 +162,11 @@ patch(sync_repo,
     '    suspend fun sync(game: LotteryGame, limit: Int): DrawSyncSummary = locks.getValue(game).withLock { update(game,limit) }',
     '''    suspend fun sync(game: LotteryGame, limit: Int): DrawSyncSummary = locks.getValue(game).withLock {
         database.aiAnalysisGateDao().invalidate(game.name)
-        update(game,limit)
+        try {
+            update(game,limit)
+        } finally {
+            database.aiAnalysisGateDao().invalidate(game.name)
+        }
     }''',
     "sync invalidates AI preflight before network attempt")
 patch(sync_repo,
