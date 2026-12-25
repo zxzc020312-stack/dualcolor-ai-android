@@ -640,14 +640,14 @@ patch(audit,
     '    Path("scripts/patch_paired_first_prize_ci.py"),\n    Path("scripts/patch_mandatory_ai_gate.py"),',
     "source audit includes mandatory AI gate patch")
 
-(BASE / "BUILD_STATUS.txt").write_text("""DUAL AI V1.1.0 — 当前构建与交付状态
+(BASE / "BUILD_STATUS.txt").write_text("""DUAL AI V1.1.1 — 当前构建与交付状态
 ====================================
 
 应用信息
 --------
 - applicationId：com.dualai.app
-- versionCode：11
-- versionName：1.1.0
+- versionCode：12
+- versionName：1.1.1
 - minSdk：23（Android 6.0）
 - targetSdk：35
 - 原生 Kotlin + Jetpack Compose 安卓应用；不是网页壳。
@@ -661,7 +661,7 @@ patch(audit,
 - 正式选号强制AI前置门槛：必须先运行A-H+R；开奖数据、规则版本、注数、固号/弃号条件变化后，旧授权失效。
 - 开奖同步开始和结束都会清除旧AI授权；备份恢复也清除旧授权，必须重新分析。
 - 开奖前预测锁定、数据与规则快照哈希、开奖后结算和模型/随机基准配对比较。
-- 官方主源与500.com、17500.cn备用数据源；冲突数据隔离，不将未核验记录用于模型。
+- 中央官方主源 + 上海福彩/上海体彩官方区域公告回退源 + 500.com/17500.cn第三方交叉核对；冲突数据隔离。官方区域公告属于官方结果发布，不代表独立摇奖来源；第三方两运营方交叉核对不等于上游独立性已证实。
 - CameraX拍照、预览、重拍、清除；离线OCR待确认后写入。
 - 固号/弃号周期、预算保护、购买记录、历史分析和加密备份。
 
@@ -671,7 +671,7 @@ patch(audit,
 - APK签名验证通过；16 KB APK ZIP alignment检查通过。
 - Android 17（API 37，16 KB页）模拟器：8项DeviceTest，0失败、0错误、1项跳过（相机专项只在API 35执行）。
 - Android 15（API 35）模拟器：CameraX相机专项1项通过。
-- 143项JVM单元测试通过，0失败、0错误。
+- 146项JVM单元测试通过，0失败、0错误。
 - AI前置门槛端到端测试通过：先锁住正式选号，运行A-H+R后解锁；实际生成正式组合并显示一等奖概率；开奖证据变化后旧方案失效。
 - 加密备份/恢复、离线OCR、购买记录、号码生成、历史回测和网络来源信任自动化测试通过。
 - 实网测试窗口内，500.com与17500.cn可访问；双色球和大乐透各取得120期经两个来源组交叉核验的数据。官方主源本次分别返回HTTP 403和HTTP 567；这是单次测试结果，不代表长期可用性。
@@ -687,12 +687,12 @@ patch(audit,
 - 购买方案、概率和模型分析仅供辅助决策，不保证中奖，也不会自动购票。
 """, encoding="utf-8")
 
-(BASE / "TEST_REPORT.md").write_text("""# DUAL AI V1.1.0 — 最新CI测试报告
+(BASE / "TEST_REPORT.md").write_text("""# DUAL AI V1.1.1 — 最新CI测试报告
 
 ## 构建信息
 - applicationId：com.dualai.app
-- versionCode：11
-- versionName：1.1.0
+- versionCode：12
+- versionName：1.1.1
 - minSdk：23（Android 6.0）
 - targetSdk：35
 - Android Gradle构建、Debug APK、测试签名Release APK：通过。
@@ -702,7 +702,7 @@ patch(audit,
 ## 自动化测试
 | 环境/项目 | 结果 |
 |---|---:|
-| JVM单元测试 | 143通过，0失败 |
+| JVM单元测试 | 146通过，0失败 |
 | Android 17 / API 37 DeviceTest | 8项，0失败、0错误、1项跳过 |
 | Android 15 / API 35 CameraX专项 | 1项通过 |
 | AI前置门槛与正式组合生成 | 通过 |
@@ -724,7 +724,7 @@ Android 17中的相机专用测试因测试设计而跳过；相机专项在Andr
 6. 开奖同步开始/结束时，以及备份恢复后，清除旧授权。
 
 ## 实网数据与回测（单次CI测试窗口）
-- 双色球、大乐透各取得120期已核验、交叉确认历史数据。
+- 双色球、大乐透各取得120期符合当前来源核验规则的历史记录；其中官方区域公告与中央官方源属于同一官方机构组，第三方交叉确认也不证明上游独立。
 - 500.com、17500.cn在本次测试中可访问；官方主源本次分别返回HTTP 403、HTTP 567。
 - 每种彩票进行20个目标期滚动回测，训练数据严格早于目标期，0跳过。
 - A-H与R随机基准均未命中一等奖或二等奖，BH校正p值均为1.0000。
@@ -745,7 +745,7 @@ Android 17中的相机专用测试因测试设计而跳过；相机专项在Andr
 
 ## 当前状态（2026-12-25 CI 最新提交）
 - 原生 Kotlin + Jetpack Compose Android 应用；不是网页壳。
-- applicationId：com.dualai.app；versionCode：11；versionName：1.1.0。
+- applicationId：com.dualai.app；versionCode：12；versionName：1.1.1。
 - minSdk：23（Android 6.0）；targetSdk / compileSdk：35。
 - 最新 GitHub Actions 提交：完整构建、测试、APK签名校验、16 KB APK ZIP 对齐和模拟器验收全部通过。
 - JVM 单元测试：143 项通过。
@@ -794,7 +794,7 @@ CI生成的测试安装包使用测试证书；正式发布必须使用用户自
 详细结果见 TEST_REPORT.md、BUILD_STATUS.txt、docs/RELEASE_BLOCKERS.md。
 """, encoding="utf-8")
 
-(BASE / "README_DUAL_AI_V1.1.0.md").write_text("""# DUAL AI V1.1.0 Android Source
+(BASE / "README_DUAL_AI_V1.1.0.md").write_text("""# DUAL AI V1.1.1 Android Source
 
 This is the complete native Android project used by the latest successful CI run. It includes the app, resources, bundled offline OCR integration, local database, exact probability and portfolio-coverage engines, model experiments, and regression tests.
 
@@ -825,7 +825,7 @@ User data is stored locally. Export an in-app encrypted backup before uninstalli
 Lottery model scores and historical patterns are experimental research signals, not probabilities or guarantees. Exact theoretical odds and unique-ticket coverage are calculated separately. No model has demonstrated a stable advantage over an equal-ticket-count random baseline.
 """, encoding="utf-8")
 
-(BASE / "NEXT_STEPS.md").write_text("""# DUAL AI V1.1.0 下一步构建与验收
+(BASE / "NEXT_STEPS.md").write_text("""# DUAL AI V1.1.1 下一步构建与验收
 
 ## 已通过的自动化验收
 - [x] Android Gradle 完整构建、JVM 143 项单元测试。
@@ -861,7 +861,7 @@ Lottery model scores and historical patterns are experimental research signals, 
 公平随机开奖下，N注不同合法组合的一等奖概率为 N / 全部可能开奖组合数。历史冷热、模型评分或共识不能改变单注理论概率；任何可能的增量价值必须经严格样本外回测、开奖前锁定和同注数随机对照证明。
 """, encoding="utf-8")
 
-(BASE / "docs/RELEASE_BLOCKERS.md").write_text("""# DUAL AI V1.1.0 正式发布前剩余阻塞项
+(BASE / "docs/RELEASE_BLOCKERS.md").write_text("""# DUAL AI V1.1.1 正式发布前剩余阻塞项
 
 ## 已经通过 CI 的项目（不再是构建阻塞）
 - Android Gradle 完整构建和 APK 产出。
