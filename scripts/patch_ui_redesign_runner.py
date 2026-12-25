@@ -130,3 +130,14 @@ if common.exists():
         indent = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
         lines.insert(index + 1, indent + disclosure)
         common.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+# Label the actual optimization objective precisely: fixed ticket count keeps
+# first-prize coverage constant; the optimizer's incremental gain is second-prize union.
+builder = ui / "BuilderScreen.kt"
+if builder.exists():
+    source = builder.read_text(encoding="utf-8")
+    source = source.replace('if(option) "联合覆盖优先" else "随机生成"', 'if(option) "二等奖联合覆盖优先" else "随机生成"', 1)
+    if 'if(option) "联合覆盖优先" else "随机生成"' in source:
+        raise SystemExit("Builder optimization label still implies a first-prize advantage.")
+    builder.write_text(source, encoding="utf-8")
