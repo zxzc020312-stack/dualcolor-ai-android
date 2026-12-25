@@ -662,8 +662,8 @@ fun DataHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryG
 # Give Alpha03 a side-by-side application ID so it never overwrites the installed Alpha02 test app.
 gradle = root.parent.parent / "build.gradle.kts"
 replace_once(gradle, 'applicationIdSuffix = ".debug"', 'applicationIdSuffix = ".debug.alpha03"', "Alpha03 application ID suffix")
-replace_once(gradle, 'versionCode = 2', 'versionCode = 6', "Alpha03 version code")
-replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha06"', "Alpha03 version name")
+replace_once(gradle, 'versionCode = 2', 'versionCode = 7', "Alpha03 version code")
+replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha07"', "Alpha03 version name")
 replace_once(
     gradle,
     '    buildTypes {\n        debug {\n',
@@ -680,7 +680,7 @@ replace_once(
     '            signingConfig = signingConfigs.getByName("debug")\n',
     "explicit stable debug signing config"
 )
-replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha06"', "Alpha03 launcher label")
+replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha07"', "Alpha03 launcher label")
 
 print("Applied DUAL V1.0 feature restoration: latest draw numbers, system camera, hot/cold analysis, custom manual picker, and compact navigation.")
 
@@ -1007,6 +1007,291 @@ class BackupPreviewTest {
     }
     @Test(expected=IllegalArgumentException::class) fun rejectsEmpty() {
         readBackup(ByteArray(0).inputStream())
+    }
+}
+""",encoding="utf-8")
+
+# Issue-scoped purchase ledger, version 5. Keep historical ticket hashes unchanged.
+entity = local / "Entities.kt"
+replace_once(entity, '["game", "canonicalKey"]', '["game", "issueKey", "canonicalKey"]', "purchase identity")
+replace_once(entity, "val createdAt: Long = System.currentTimeMillis()\n)", """val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "''") val issueKey: String = issue.orEmpty()
+)""", "normalized issue")
+replace_once(db, "version = 4,", "version = 5,", "ledger version")
+replace_once(db, "    companion object {", """    companion object {
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tickets ADD COLUMN issueKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE tickets SET issueKey = COALESCE(issue, '')")
+                db.execSQL("DROP INDEX IF EXISTS index_tickets_game_canonicalKey")
+                db.execSQL("CREATE UNIQUE INDEX index_tickets_game_issueKey_canonicalKey ON tickets(game, issueKey, canonicalKey)")
+            }
+        }
+""","ledger migration")
+replace_once(pkg / "DualApplication.kt", "DualDatabase.MIGRATION_3_4).build()", "DualDatabase.MIGRATION_3_4, DualDatabase.MIGRATION_4_5).build()", "register ledger migration")
+dao = local / "Daos.kt"
+replace_once(dao, "AND canonicalKey IN (:keys)", "AND issueKey = :period AND canonicalKey IN (:keys)", "check purchase issue")
+replace_once(dao, "existingCanonicalKeys(game: String, keys:", "existingCanonicalKeys(game: String, period: String, keys:", "purchase period")
+replace_once(dao, "interface TicketDao {", """interface TicketDao {
+    @Query("SELECT * FROM tickets WHERE id = :id")
+    suspend fun findPurchase(id: Long): TicketEntity?
+
+    @androidx.room.Update
+    suspend fun editPurchase(row: TicketEntity): Int
+""","edit DAO")
+for page in [records, screens / "CustomSelectionScreen.kt"]:
+    replace_once(page, "existingCanonicalKeys(game.name, ", "existingCanonicalKeys(game.name, issue.orEmpty(), ", "scope duplicate check")
+    t=page.read_text()
+    t=t.replace('val issue = issueInput.trim().ifBlank { null }','val issue = com.dualai.app.domain.engine.PurchaseRules.issue(issueInput)')
+    page.write_text(t)
+
+engine = pkg / "domain/engine"
+(engine / "PurchaseRules.kt").write_text("""package com.dualai.app.domain.engine
+
+object PurchaseRules {
+    fun issue(raw: String): String? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        val value = if (text.matches(Regex("[0-9]{5}"))) "20" + text else text
+        require(value.matches(Regex("20[0-9]{5}")) && !value.endsWith("000")) { "期号请填 2026123 或 26123，末三位不能为 000" }
+        return value
+    }
+
+    fun checkMove(oldIssue: String?, newIssue: String?, amount: Int, targetSpend: Long, limit: Int) {
+        require(newIssue != null) { "启用预算保护时请填写期号" }
+        if (oldIssue != newIssue) require(targetSpend <= limit.toLong() - amount) { "修改后将超过目标期预算，原记录已保留" }
+    }
+}
+""",encoding="utf-8")
+t=records.read_text()
+t=t.replace('var parsedTickets by remember {','var parsedTickets by remember(game) {').replace('var input by remember {','var input by remember(game) {').replace('var message by remember {','var message by remember(game) {')
+t=t.replace('var deleteTarget by remember {','''var editTarget by remember(game) { mutableStateOf<TicketEntity?>(null) }
+    var historyIssue by remember(game) { mutableStateOf("") }
+    var visibleCount by remember(game, historyIssue) { mutableStateOf(20) }
+    var deleteTarget by remember(game) {''')
+start=t.index('        SectionCard("本地已保存记录')
+end=t.index('        SectionCard("拍照识别',start)
+t=t[:start]+t[end:]
+t=t.replace('val gameTickets = savedTickets.filter { it.game == game.name }.sortedByDescending { it.createdAt }','''val gameTickets = remember(savedTickets, game, historyIssue) {
+                savedTickets.filter { it.game == game.name && (historyIssue.isBlank() || it.issue.orEmpty().contains(historyIssue)) }
+            }
+            OutlinedTextField(value = historyIssue, onValueChange = { historyIssue = it.filter(Char::isDigit).take(7) },
+                label = { Text("按期号筛选，留空显示全部") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text("同一期相同号码只记一注。不同期可分别保存，未填期号的记录单独去重。", style = MaterialTheme.typography.bodySmall)
+            Text("共 " + gameTickets.size + " 注 · 合计 " + String.format(java.util.Locale.ROOT, "%.2f", gameTickets.sumOf { it.amountFen.toLong() } / 100.0) + " 元", style = MaterialTheme.typography.titleMedium)''')
+t=t.replace('当前彩种还没有购买记录。','没有符合条件的记录。').replace('gameTickets.forEach { row ->','gameTickets.take(visibleCount).forEach { row ->')
+t=t.replace('                        IconButton(onClick = { deleteTarget', '''                        TextButton(onClick = { editTarget = row }) { Text("编辑") }
+                        IconButton(onClick = { deleteTarget''')
+t=t.replace('''            }
+        }
+        SectionCard("数据说明")''','''                if (gameTickets.size > visibleCount) {
+                    OutlinedButton(onClick = { visibleCount += 20 }, modifier = Modifier.fillMaxWidth()) { Text("查看更多记录") }
+                }
+            }
+        }
+        SectionCard("数据说明")''')
+t=t.replace("旧版本记录不会自动迁移。V1.0 从空白数据开始；","可编辑期号和号码，金额与原录入时间保持不变。")
+t=t.replace('    deleteTarget?.let { target ->', '''    editTarget?.let { target ->
+        var period by remember(target) { mutableStateOf(target.issue.orEmpty()) }
+        var numbers by remember(target) { mutableStateOf(target.frontNumbers.replace(',', ' ') + " + " + target.backNumbers.replace(',', ' ')) }
+        var warning by remember(target) { mutableStateOf("") }
+        var writing by remember(target) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!writing) editTarget = null },
+            title = { Text("编辑购买记录") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(game.displayName + " · 只修改本机记录，原金额和时间不变。")
+                    OutlinedTextField(value = period, onValueChange = { period = it }, enabled = !writing, singleLine = true, label = { Text("期号，如 2026123") })
+                    OutlinedTextField(value = numbers, onValueChange = { numbers = it }, enabled = !writing, label = { Text("一注号码，用 + 分隔两区") })
+                    if (warning.isNotBlank()) Text(warning, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(enabled = !writing, onClick = { editTarget = null }) { Text("取消") } },
+            confirmButton = { TextButton(enabled = !writing, onClick = {
+                writing = true
+                scope.launch {
+                    try {
+                        val nextIssue = com.dualai.app.domain.engine.PurchaseRules.issue(period)
+                        val parsed = when (val result = NumberInputParser.parse(numbers, game)) {
+                            is ParseResult.Success -> result.tickets.singleOrNull() ?: error("每次只能修改一注")
+                            is ParseResult.Failure -> error(result.message)
+                        }
+                        database.withTransaction {
+                            val ledger = database.ticketDao()
+                            require(ledger.findPurchase(target.id) == target) { "记录已变化，请关闭后重新打开" }
+                            if (nextIssue != target.issue || parsed.canonicalKey != target.canonicalKey) {
+                                require(ledger.existingCanonicalKeys(game.name, nextIssue.orEmpty(), listOf(parsed.canonicalKey)).isEmpty()) { "该期已有这注号码，请勿重复保存" }
+                            }
+                            val limits = database.userSettingsDao().get()
+                            if (limits?.budgetEnabled == true) {
+                                com.dualai.app.domain.engine.PurchaseRules.checkMove(target.issue, nextIssue, target.amountFen,
+                                    ledger.spentForIssue(game.name, nextIssue.orEmpty()), limits.perDrawLimitFen)
+                            }
+                            check(ledger.editPurchase(target.copy(issue = nextIssue, issueKey = nextIssue.orEmpty(),
+                                frontNumbers = parsed.front.joinToString(","), backNumbers = parsed.back.joinToString(","),
+                                canonicalKey = parsed.canonicalKey, source = "手动修订")) == 1)
+                        }
+                        editTarget = null
+                        historyIssue = ""
+                        android.widget.Toast.makeText(context, "记录已更新", android.widget.Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) {
+                        warning = e.message ?: "保存失败，原记录已保留"
+                    } finally { writing = false }
+                }
+            }) { Text("保存修改") } }
+        )
+    }
+    deleteTarget?.let { target ->''')
+assert '查看更多记录' in t
+records.write_text(t)
+
+(engine / "DrawReview.kt").write_text("""package com.dualai.app.domain.engine
+
+import com.dualai.app.domain.model.LotteryGame
+import com.dualai.app.domain.model.Ticket
+import com.dualai.app.data.local.DrawEntity
+
+object DrawReview {
+    fun zoneCounts(front: List<Int>) = (0..6).map { zone -> front.count { (it - 1) / 5 == zone } }
+    fun thirds(front: List<Int>) = listOf(front.count { it <= 12 }, front.count { it in 13..24 }, front.count { it >= 25 })
+    fun consecutive(front: List<Int>) = front.sorted().zipWithNext().any { (a,b) -> b == a + 1 }
+    fun misses(zones: List<List<Int>>): Pair<Int,Int> {
+        var flagged = 0
+        var hit = 0
+        for (i in 4 until zones.size) for (z in 0..6) {
+            if ((i-4 until i).all { zones[it][z] == 0 }) {
+                flagged++
+                if (zones[i][z] > 0) hit++
+            }
+        }
+        return hit to flagged
+    }
+    fun format(ticket: Ticket): String {
+        fun side(nums: List<Int>) = nums.joinToString(" ") { it.toString().padStart(2,'0') }
+        return side(ticket.front) + " + " + side(ticket.back)
+    }
+    fun report(game: LotteryGame, draws: List<DrawEntity>): List<String> {
+        val rows = draws.filter { it.game == game.name && it.verified && it.confirmedBy.isNotBlank() }
+            .distinctBy { it.issue }.sortedBy { it.issue.toIntOrNull() ?: 0 }.takeLast(100)
+        if (rows.isEmpty()) return listOf("暂无已核验记录，请在首页更新开奖。")
+        val fronts = rows.map { row ->
+            val numbers = row.frontNumbers.split(',', '，', '、', ' ').filter { it.isNotBlank() }.map { it.trim().toInt() }
+            require(numbers.distinct().size == game.frontPickCount && numbers.size == game.frontPickCount && numbers.all { it in 1..game.frontPoolSize })
+            numbers
+        }
+        return buildList {
+            add("截至 " + rows.last().issue + " 期 · 最近 " + rows.size + " 条已核验记录")
+            add("有连号的记录  " + fronts.count { consecutive(it) } + " / " + fronts.size)
+            if (fronts.size > 1) {
+                val repeated = fronts.zipWithNext().count { (a,b) -> a.any { it in b } }
+                add("与上一条有重号  " + repeated + " / " + (fronts.size - 1))
+            }
+            if (game == LotteryGame.DLT) {
+                val zones = fronts.map { zoneCounts(it) }
+                val recent = zones.takeLast(5)
+                add("前区七区 · 每区 5 个号，最近 " + recent.size + " 条出号数从旧到新")
+                for (z in 0..6) {
+                    val values = recent.map { it[z] }
+                    val flag = when {
+                        values.size >= 4 && values.takeLast(4).all { it == 0 } -> "连续空区"
+                        values.size >= 2 && values.takeLast(2).all { it >= 3 } -> "连续密集"
+                        values.size >= 3 && values.takeLast(3).all { it <= 1 } -> "连续偏少"
+                        else -> ""
+                    }
+                    add((z*5+1).toString().padStart(2,'0') + "–" + (z*5+5).toString().padStart(2,'0') + "    " + values.joinToString("   ") + "   " + flag)
+                }
+                add("三分区 01–12 / 13–24 / 25–35")
+                fronts.indices.toList().takeLast(5).forEach { i -> add(rows[i].issue + "    " + thirds(fronts[i]).joinToString("  /  ")) }
+                val (miss, total) = misses(zones)
+                add(if (total == 0) "尚无可检验的连续四次空区样本。" else "若排除连续 4 条未出号的区，" + total + " 次排除中有 " + miss + " 次会漏掉下一条的开奖号码。每个区单独计次。")
+            }
+            add("按已核验记录相邻顺序统计，缺期时可能不连续。历史形态不改变单注一等奖概率，不自动排除号码。")
+        }
+    }
+}
+""",encoding="utf-8")
+cold = screens / "ColdHotScreen.kt"
+replace_once(cold, '        SectionCard("数据范围") {', '''        val review = remember(game, verifiedDraws) {
+            runCatching { com.dualai.app.domain.engine.DrawReview.report(game, verifiedDraws) }
+                .getOrElse { listOf("开奖记录格式异常，请检查数据。") }
+        }
+        SectionCard(if (game == LotteryGame.DLT) "七区断区与误杀复盘" else "红球连号与重号") {
+            review.forEachIndexed { index, line ->
+                Text(line, style = MaterialTheme.typography.bodyMedium,
+                    color = if (index == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            }
+        }
+        SectionCard("数据范围") {''',"review")
+replace_once(selection, '                Text("生成结果", style = MaterialTheme.typography.titleMedium)', '''                Text("生成结果", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = {
+                    val lines = tickets.joinToString("\\n") { com.dualai.app.domain.engine.DrawReview.format(it) }
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("DUAL", lines))
+                    android.widget.Toast.makeText(context, "已复制 " + tickets.size + " 注", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("复制全部") }''',"copy")
+replace_once(selection, '                Text("有效去重组合：', '''                Text("基本投注金额 " + (tickets.size * game.basicPriceFen / 100.0) + " 元 · 重复 " + (tickets.size - result.distinctTicketCount) + " 注", style = MaterialTheme.typography.bodyMedium)
+                Text("同一期重复号码不增加一等奖覆盖。公平开奖下，同注数且不重复的方案一等奖概率相同。", style = MaterialTheme.typography.bodySmall)
+                Text("有效去重组合：''',"coverage")
+replace_once(settings, '        SectionCard("隐私与权限") {','''        SectionCard("使用说明 · 从更新到复盘") {
+            Text("1  首页更新开奖。研究模型至少需要 20 期已核验记录，未核验数据不参与判奖。")
+            Text("2  选号页可选智能或自定义。固定号每注保留，弃号暂不入选。有效期为 0 时长期生效。重新保存会重设周期。")
+            Text("3  查看本套方案的去重注数与金额。模型票数表示意见一致程度，不能当成中奖率。复制全部后，可在记录页粘贴核对。")
+            Text("4  记录页只保存实际购票。输入期号、核对识别结果后保存。同一注跨期可分别登记，重复购买同一期同一注暂不支持倍数记账。")
+            Text("5  数据页可查冷热、概率和模型竞争。遗漏指距上次出现的期数。Z 值表示历史频次偏离理论均值的程度。断区表示区内没有开出号码。")
+            Text("6  开奖后在记录页按期号核对。上期未中不会提高下期命中率，不建议因亏损加注。预算保护可在设置中开启。")
+            Text("7  换机前导出加密备份，保管好密码。恢复时先预览再合并，冲突时保留原记录。")
+        }
+        SectionCard("隐私与权限") {''',"guide")
+probability = screens / "ProbabilityScreen.kt"
+replace_once(probability,'val rows = savedTickets.filter { it.game == game.name && it.issue == issueInput }','''val lookupIssue = runCatching { com.dualai.app.domain.engine.PurchaseRules.issue(issueInput) }.getOrNull()
+                val rows = savedTickets.filter { lookupIssue != null && it.game == game.name && it.issue == lookupIssue }''',"short issue lookup")
+test.with_name("LedgerReviewTest.kt").write_text("""package com.dualai.app.domain.engine
+
+import com.dualai.app.domain.model.*
+import com.dualai.app.domain.parser.*
+import com.dualai.app.data.local.TicketEntity
+import org.junit.Assert.*
+import org.junit.Test
+
+class LedgerReviewTest {
+    @Test fun period() {
+        assertEquals("2026123",PurchaseRules.issue("26123"))
+        assertEquals("2026123",PurchaseRules.issue(" 2026123 "))
+        assertNull(PurchaseRules.issue(""))
+        assertTrue(runCatching { PurchaseRules.issue("2026000") }.isFailure)
+    }
+    @Test fun ledgerKey() {
+        fun key(period: String?) = TicketEntity(game="SSQ",frontNumbers="",backNumbers="",canonicalKey="A",source="manual",purchaseDate=null,issue=period,amountFen=200).issueKey
+        assertNotEquals(key("2026001"),key("2026002"))
+        assertEquals("",key(null))
+    }
+    @Test fun budgetMove() {
+        PurchaseRules.checkMove("2026001","2026002",200,800L,1000)
+        PurchaseRules.checkMove("2026001","2026001",200,1000L,1000)
+        assertTrue(runCatching { PurchaseRules.checkMove(null,"2026002",200,801L,1000) }.isFailure)
+        assertTrue(runCatching { PurchaseRules.checkMove("2026001",null,200,0L,1000) }.isFailure)
+    }
+    @Test fun zoneEdges() {
+        assertEquals(listOf(2,1,0,0,0,0,2), DrawReview.zoneCounts(listOf(1,5,6,31,35)))
+        assertEquals(listOf(1,2,2),DrawReview.thirds(listOf(12,13,24,25,35)))
+    }
+    @Test fun noFutureLeakage() {
+        val before = List(4) { listOf(0,1,1,1,1,1,0) }
+        assertEquals(0 to 0,DrawReview.misses(before))
+        assertEquals(1 to 2,DrawReview.misses(before + listOf(listOf(1,0,1,1,1,1,0))))
+    }
+    @Test fun pairCheck() {
+        assertTrue(DrawReview.consecutive(listOf(9,4,8)))
+        assertFalse(DrawReview.consecutive(listOf(1,3,5)))
+    }
+    @Test fun clipboardRoundTrip() {
+        for (game in LotteryGame.values()) {
+            val ticket = Ticket.create(game,(1..game.frontPickCount).toList(),(1..game.backPickCount).toList())
+            val text = DrawReview.format(ticket)
+            val result = NumberInputParser.parse(text + System.lineSeparator() + text,game) as ParseResult.Success
+            assertEquals(listOf(ticket,ticket),result.tickets)
+        }
     }
 }
 """,encoding="utf-8")
