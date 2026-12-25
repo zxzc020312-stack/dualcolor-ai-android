@@ -957,3 +957,448 @@ patch(
 )
 
 print("MANDATORY_AI_PREFLIGHT_GATE_PATCH_OK")
+
+
+# Persist generated combinations locally so leaving the selection page does not discard them.
+def write_generated_source(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        if path.read_text(encoding="utf-8") != content:
+            raise SystemExit("Unexpected existing generated-plan source: " + str(path))
+    else:
+        path.write_text(content, encoding="utf-8")
+
+codec = BASE / "app/src/main/java/com/dualai/app/domain/engine/GeneratedPlanPayloadCodec.kt"
+write_generated_source(codec, r'''package com.dualai.app.domain.engine
+
+import com.dualai.app.domain.model.Ticket
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+data class GeneratedPlanSnapshot(
+    val tickets: List<Ticket>,
+    val supportByTicket: Map<String, List<String>> = emptyMap(),
+    val reasonByTicket: Map<String, String> = emptyMap(),
+    val randomSeed: Long,
+    val aiFingerprint: String,
+    val ticketCount: Int,
+    val auditInfo: String,
+    val coverage: PortfolioCoverage?
+)
+
+object GeneratedPlanPayloadCodec {
+    private const val HEADER = "DUAL-GENERATED-PLAN|1"
+    private const val META_MARKER = "--META--"
+    private const val UNIT_SEPARATOR = '\u001f'
+
+    fun slot(gameName: String, research: Boolean): String =
+        "__GENERATED__" + gameName + "_" + (if (research) "RESEARCH" else "FORMAL")
+
+    fun encode(snapshot: GeneratedPlanSnapshot): String {
+        require(snapshot.tickets.isNotEmpty()) { "不能保存空方案" }
+        require(snapshot.tickets.map { it.canonicalKey }.distinct().size == snapshot.tickets.size) { "方案包含重复组合" }
+        require(snapshot.tickets.all { it.game == snapshot.tickets.first().game }) { "不能保存混合彩种方案" }
+        require(snapshot.ticketCount == snapshot.tickets.size) { "方案注数与号码数量不一致" }
+        val metadata = mutableListOf<String>()
+        metadata += "seed\t" + snapshot.randomSeed
+        metadata += "fingerprint\t" + field(snapshot.aiFingerprint)
+        metadata += "count\t" + snapshot.ticketCount
+        metadata += "audit\t" + field(snapshot.auditInfo)
+        snapshot.supportByTicket.toSortedMap().forEach { (key, models) ->
+            metadata += "support\t" + field(key) + "\t" + field(models.joinToString(UNIT_SEPARATOR.toString()))
+        }
+        snapshot.reasonByTicket.toSortedMap().forEach { (key, reason) ->
+            metadata += "reason\t" + field(key) + "\t" + field(reason)
+        }
+        snapshot.coverage?.let { coverage ->
+            metadata += listOf(
+                "coverage", coverage.totalOutcomes.toString(), coverage.firstPrizeOutcomes.toString(),
+                coverage.anyPrizeOutcomes.toString(), coverage.anyPrizeOutcomesIfFuYunActive?.toString() ?: "-",
+                coverage.ssqFuYunActive?.toString() ?: "-", field(coverage.ruleVersion)
+            ).joinToString("\t")
+        }
+        return buildString {
+            append(HEADER).append('\n')
+            append(snapshot.tickets.joinToString("\n") { ticket ->
+                listOf(
+                    ticket.game.name,
+                    ticket.front.joinToString(",") { it.toString().padStart(2, '0') },
+                    ticket.back.joinToString(",") { it.toString().padStart(2, '0') }
+                ).joinToString("|")
+            }).append('\n')
+            append(META_MARKER).append('\n')
+            append(metadata.joinToString("\n"))
+        }
+    }
+
+    fun decode(payload: String): GeneratedPlanSnapshot {
+        require(payload.isNotBlank()) { "本机保存的方案为空" }
+        if (!payload.startsWith(HEADER + "\n")) {
+            val legacyTickets = TicketPayloadCodec.decode(payload)
+            return GeneratedPlanSnapshot(
+                tickets = legacyTickets, randomSeed = 0L, aiFingerprint = "",
+                ticketCount = legacyTickets.size, auditInfo = "", coverage = null
+            )
+        }
+        val content = payload.removePrefix(HEADER + "\n")
+        val marker = "\n" + META_MARKER + "\n"
+        val markerIndex = content.indexOf(marker)
+        require(markerIndex > 0) { "本机保存的方案缺少元数据分隔符" }
+        val tickets = TicketPayloadCodec.decode(content.substring(0, markerIndex))
+        val support = linkedMapOf<String, List<String>>()
+        val reasons = linkedMapOf<String, String>()
+        var seed: Long? = null
+        var fingerprint = ""
+        var count: Int? = null
+        var audit = ""
+        var coverage: PortfolioCoverage? = null
+        content.substring(markerIndex + marker.length).lineSequence().filter { it.isNotBlank() }.forEach { line ->
+            val parts = line.split('\t')
+            when (parts.firstOrNull()) {
+                "seed" -> { require(parts.size == 2); seed = parts[1].toLong() }
+                "fingerprint" -> { require(parts.size == 2); fingerprint = unfield(parts[1]) }
+                "count" -> { require(parts.size == 2); count = parts[1].toInt() }
+                "audit" -> { require(parts.size == 2); audit = unfield(parts[1]) }
+                "support" -> {
+                    require(parts.size == 3)
+                    support[unfield(parts[1])] = unfield(parts[2]).split(UNIT_SEPARATOR).filter { it.isNotBlank() }
+                }
+                "reason" -> {
+                    require(parts.size == 3)
+                    reasons[unfield(parts[1])] = unfield(parts[2])
+                }
+                "coverage" -> {
+                    require(parts.size == 7)
+                    coverage = PortfolioCoverage(
+                        game = tickets.first().game,
+                        distinctTicketCount = tickets.size,
+                        totalOutcomes = parts[1].toLong(),
+                        firstPrizeOutcomes = parts[2].toLong(),
+                        anyPrizeOutcomes = parts[3].toLong(),
+                        anyPrizeOutcomesIfFuYunActive = parts[4].takeUnless { it == "-" }?.toLong(),
+                        ssqFuYunActive = parts[5].takeUnless { it == "-" }?.toBooleanStrict(),
+                        ruleVersion = unfield(parts[6]),
+                        top = TopPlan.report(tickets)
+                    )
+                }
+                else -> error("本机保存的方案包含未知元数据")
+            }
+        }
+        val resolvedCount = count ?: error("本机保存的方案缺少注数")
+        require(resolvedCount == tickets.size) { "本机保存的方案注数校验失败" }
+        require(seed != null) { "本机保存的方案缺少模型随机种子" }
+        require(tickets.all { it.game == tickets.first().game }) { "本机保存的方案包含不同彩种" }
+        return GeneratedPlanSnapshot(
+            tickets = tickets, supportByTicket = support, reasonByTicket = reasons,
+            randomSeed = seed!!, aiFingerprint = fingerprint, ticketCount = resolvedCount,
+            auditInfo = audit, coverage = coverage
+        )
+    }
+
+    private fun field(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.name())
+    private fun unfield(value: String): String = URLDecoder.decode(value, StandardCharsets.UTF_8.name())
+}
+''')
+
+tests = BASE / "app/src/test/java/com/dualai/app/domain/engine/GeneratedPlanPayloadCodecTest.kt"
+write_generated_source(tests, r'''package com.dualai.app.domain.engine
+
+import com.dualai.app.domain.model.LotteryGame
+import com.dualai.app.domain.model.Ticket
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class GeneratedPlanPayloadCodecTest {
+    @Test fun roundTripKeepsTicketsModelEvidenceAndExactCoverage() {
+        val tickets = listOf(
+            Ticket.create(LotteryGame.SSQ, listOf(2, 3, 4, 5, 6, 7), listOf(2)),
+            Ticket.create(LotteryGame.SSQ, listOf(1, 2, 3, 4, 5, 6), listOf(1))
+        )
+        val coverage = PortfolioCoverage(
+            game = LotteryGame.SSQ, distinctTicketCount = tickets.size,
+            totalOutcomes = 17_721_088L, firstPrizeOutcomes = 2L,
+            anyPrizeOutcomes = 3_456_789L, anyPrizeOutcomesIfFuYunActive = 4_567_890L,
+            ssqFuYunActive = false, ruleVersion = "SSQ-2026-test", top = TopPlan.report(tickets)
+        )
+        val snapshot = GeneratedPlanSnapshot(
+            tickets = tickets,
+            supportByTicket = mapOf(tickets.first().canonicalKey to listOf("A", "C", "H")),
+            reasonByTicket = mapOf(tickets.first().canonicalKey to "红球说明：近20期偏热；保留待验证。"),
+            randomSeed = 987654321L, aiFingerprint = "a".repeat(64),
+            ticketCount = tickets.size, auditInfo = "已完成A-H与R对照；不代表预测概率。",
+            coverage = coverage
+        )
+        val decoded = GeneratedPlanPayloadCodec.decode(GeneratedPlanPayloadCodec.encode(snapshot))
+        assertEquals(snapshot.tickets, decoded.tickets)
+        assertEquals(snapshot.supportByTicket, decoded.supportByTicket)
+        assertEquals(snapshot.reasonByTicket, decoded.reasonByTicket)
+        assertEquals(snapshot.randomSeed, decoded.randomSeed)
+        assertEquals(snapshot.aiFingerprint, decoded.aiFingerprint)
+        assertEquals(snapshot.ticketCount, decoded.ticketCount)
+        assertEquals(snapshot.auditInfo, decoded.auditInfo)
+        assertNotNull(decoded.coverage)
+        assertEquals(coverage.totalOutcomes, decoded.coverage!!.totalOutcomes)
+        assertEquals(coverage.firstPrizeOutcomes, decoded.coverage!!.firstPrizeOutcomes)
+        assertEquals(coverage.anyPrizeOutcomes, decoded.coverage!!.anyPrizeOutcomes)
+        assertEquals(coverage.anyPrizeOutcomesIfFuYunActive, decoded.coverage!!.anyPrizeOutcomesIfFuYunActive)
+        assertEquals(coverage.ssqFuYunActive, decoded.coverage!!.ssqFuYunActive)
+        assertEquals(coverage.ruleVersion, decoded.coverage!!.ruleVersion)
+    }
+
+    @Test fun legacyTicketPayloadCanStillBeRead() {
+        val tickets = listOf(Ticket.create(LotteryGame.DLT, listOf(1, 2, 3, 4, 5), listOf(1, 2)))
+        val decoded = GeneratedPlanPayloadCodec.decode(TicketPayloadCodec.encode(tickets))
+        assertEquals(tickets, decoded.tickets)
+        assertEquals(0L, decoded.randomSeed)
+        assertNull(decoded.coverage)
+    }
+
+    @Test fun generatedPlanSlotsAreIsolatedByGameAndMode() {
+        assertEquals("__GENERATED__SSQ_FORMAL", GeneratedPlanPayloadCodec.slot("SSQ", false))
+        assertEquals("__GENERATED__SSQ_RESEARCH", GeneratedPlanPayloadCodec.slot("SSQ", true))
+        assertEquals("__GENERATED__DLT_FORMAL", GeneratedPlanPayloadCodec.slot("DLT", false))
+    }
+}
+''')
+
+daos = BASE / "app/src/main/java/com/dualai/app/data/local/Daos.kt"
+patch(daos,
+    '''    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addPlan(plan:SavedPlan):Long
+    @androidx.room.Update
+    suspend fun replacePlan(plan:SavedPlan):Int
+    @androidx.room.Delete
+    suspend fun deletePlan(plan:SavedPlan):Int
+''',
+    '''    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addPlan(plan:SavedPlan):Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlan(plan:SavedPlan)
+    @Query("DELETE FROM saved_plans WHERE slot = :slot")
+    suspend fun deletePlanBySlot(slot: String): Int
+    @androidx.room.Update
+    suspend fun replacePlan(plan:SavedPlan):Int
+    @androidx.room.Delete
+    suspend fun deletePlan(plan:SavedPlan):Int
+''',
+    "saved plan upsert and delete dao"
+)
+
+selection = BASE / "app/src/main/java/com/dualai/app/ui/screens/SelectionScreen.kt"
+patch(selection, 'import com.dualai.app.data.local.ForecastLockRepository\n',
+    'import com.dualai.app.data.local.ForecastLockRepository\nimport com.dualai.app.data.local.SavedPlan\n',
+    "saved plan entity import")
+patch(selection, 'import com.dualai.app.domain.engine.ModelCompetitionEngine\n',
+    'import com.dualai.app.domain.engine.ModelCompetitionEngine\nimport com.dualai.app.domain.engine.GeneratedPlanPayloadCodec\nimport com.dualai.app.domain.engine.GeneratedPlanSnapshot\n',
+    "generated plan codec imports")
+patch(selection,
+    '''    val database = (context.applicationContext as DualApplication).database
+    val guardSettings by database.userSettingsDao().observe().collectAsStateWithLifecycle(initialValue=null)
+''',
+    '''    val database = (context.applicationContext as DualApplication).database
+    val savedPlanRows by database.ticketDao().plans().collectAsStateWithLifecycle(initialValue = emptyList())
+    val latestGeneratedPlan = remember(savedPlanRows, game, research) {
+        savedPlanRows.firstOrNull { it.slot == GeneratedPlanPayloadCodec.slot(game.name, research) }
+    }
+    val guardSettings by database.userSettingsDao().observe().collectAsStateWithLifecycle(initialValue=null)
+''',
+    "observe locally saved generated plan")
+patch(selection,
+    '''    val scope = rememberCoroutineScope()
+    LaunchedEffect(game, preferenceState) {
+''',
+    '''    val scope = rememberCoroutineScope()
+    var restoredPlanSavedAt by remember(game, research) { mutableStateOf<Long?>(null) }
+    var restoringPlan by remember(game, research) { mutableStateOf(false) }
+
+    suspend fun persistGeneratedPlan(
+        rows: List<Ticket>,
+        supports: Map<String, List<String>>,
+        reasons: Map<String, String>,
+        modelResult: ModelCompetitionResult?,
+        exactCoverage: PortfolioCoverage?,
+        fingerprint: String,
+        audit: String
+    ) {
+        require(rows.isNotEmpty()) { "没有可保存的生成号码" }
+        val savedAt = System.currentTimeMillis()
+        val snapshot = GeneratedPlanSnapshot(
+            tickets = rows, supportByTicket = supports, reasonByTicket = reasons,
+            randomSeed = modelResult?.randomSeed ?: 0L, aiFingerprint = fingerprint,
+            ticketCount = rows.size, auditInfo = audit, coverage = exactCoverage
+        )
+        val record = SavedPlan(
+            slot = GeneratedPlanPayloadCodec.slot(game.name, research),
+            payload = GeneratedPlanPayloadCodec.encode(snapshot), savedAt = savedAt
+        )
+        withContext(Dispatchers.IO) { database.ticketDao().upsertPlan(record) }
+        restoredPlanSavedAt = savedAt
+        lockMessage = "已自动保存在本机（" + rows.size + "注）。离开选号页面或重新打开应用后仍可恢复。"
+    }
+
+    LaunchedEffect(game, preferenceState) {
+''',
+    "auto-save generated plan helper")
+patch(selection,
+    '''    fun clearResults() {
+        tickets = emptyList()
+        coverage = null
+        competition = null
+        supportByTicket = emptyMap()
+        reasonByTicket = emptyMap()
+        error = null
+        lockMessage = null
+    }
+''',
+    '''    fun clearResults(deleteSaved: Boolean = false) {
+        tickets = emptyList()
+        coverage = null
+        competition = null
+        supportByTicket = emptyMap()
+        reasonByTicket = emptyMap()
+        error = null
+        lockMessage = null
+        if (deleteSaved) {
+            restoredPlanSavedAt = null
+            scope.launch(Dispatchers.IO) {
+                database.ticketDao().deletePlanBySlot(GeneratedPlanPayloadCodec.slot(game.name, research))
+            }
+        }
+    }
+''',
+    "clear results and optional saved snapshot")
+patch(selection,
+    '''    fun openLockDialog() {
+''',
+    '''    LaunchedEffect(latestGeneratedPlan?.savedAt, aiAnalysisFingerprint, aiAnalysisGate?.fingerprint, aiAnalysisReady, calculating) {
+        val record = latestGeneratedPlan ?: return@LaunchedEffect
+        if (record.savedAt == restoredPlanSavedAt || calculating) return@LaunchedEffect
+        if (!research && aiAnalysisGate == null) return@LaunchedEffect
+        val snapshot = runCatching { GeneratedPlanPayloadCodec.decode(record.payload) }.getOrElse {
+            restoredPlanSavedAt = record.savedAt
+            lockMessage = "本机保存的号码记录无法读取：" + (it.message ?: "数据格式错误") + "。原始记录未删除。"
+            return@LaunchedEffect
+        }
+        val fingerprintStillMatches = snapshot.aiFingerprint.isNotBlank() &&
+            snapshot.aiFingerprint == AiAnalysisGate.fingerprint(game, verifiedDraws, snapshot.ticketCount, constraints) &&
+            (research || (aiAnalysisReady && aiAnalysisGate?.fingerprint == snapshot.aiFingerprint))
+        if (!fingerprintStillMatches || snapshot.ticketCount != count || snapshot.tickets.any { it.game != game }) {
+            restoredPlanSavedAt = record.savedAt
+            return@LaunchedEffect
+        }
+        restoredPlanSavedAt = record.savedAt
+        tickets = snapshot.tickets
+        supportByTicket = snapshot.supportByTicket
+        reasonByTicket = snapshot.reasonByTicket
+        coverage = snapshot.coverage
+        auditInfo = snapshot.auditInfo
+        lockMessage = "已从本机恢复上次生成的" + snapshot.ticketCount + "注号码。"
+        if (snapshot.randomSeed != 0L) {
+            restoringPlan = true
+            try {
+                competition = withContext(Dispatchers.Default) {
+                    ModelCompetitionEngine.run(verifiedDraws, game, snapshot.ticketCount,
+                        randomSeed = snapshot.randomSeed, constraints = constraints)
+                }
+            } catch (e: Exception) {
+                competition = null
+                lockMessage = "号码和覆盖结果已恢复；模型复核暂未恢复（" + (e.message ?: "请重新运行分析") + "），因此暂不能开奖前锁定。"
+            } finally {
+                restoringPlan = false
+            }
+        }
+    }
+
+    fun openLockDialog() {
+''',
+    "restore locally saved plan and deterministic model review")
+patch(selection,
+    '''                coverage = output.third.first
+                supportByTicket = output.third.second
+                reasonByTicket = output.third.third
+''',
+    '''                coverage = output.third.first
+                supportByTicket = output.third.second
+                reasonByTicket = output.third.third
+                persistGeneratedPlan(output.second, output.third.second, output.third.third,
+                    output.first, output.third.first, aiAnalysisFingerprint, auditInfo)
+''',
+    "persist research-generated plan")
+patch(selection,
+    '''                coverage = withContext(Dispatchers.Default) {
+                    PortfolioCoverageEngine.calculate(formal.tickets, ssqFuYunActive = specialState) {
+                        progress = it.toFloat()
+                    }
+                }
+''',
+    '''                val exactCoverage = withContext(Dispatchers.Default) {
+                    PortfolioCoverageEngine.calculate(formal.tickets, ssqFuYunActive = specialState) {
+                        progress = it.toFloat()
+                    }
+                }
+                coverage = exactCoverage
+                persistGeneratedPlan(formal.tickets, supportByTicket, reasonByTicket,
+                    formal.modelCompetition, exactCoverage, currentFingerprint, auditInfo)
+''',
+    "persist formal generated plan")
+patch(selection,
+    'lockMessage?.let { SectionCard("预测锁定记录") { Text(it, style = MaterialTheme.typography.bodySmall) } }',
+    'lockMessage?.let { SectionCard("本机方案保存状态") { Text(it, style = MaterialTheme.typography.bodySmall) } }',
+    "show generated plan persistence status")
+patch(selection,
+    'OutlinedButton(enabled = !calculating, onClick = { clearResults() }) { Text("清空") }',
+    'OutlinedButton(enabled = !calculating, onClick = { clearResults(deleteSaved = true) }) { Text("清空") }',
+    "explicit clear also deletes persisted latest plan")
+patch(selection,
+    '''        if (tickets.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+''',
+    '''        if (restoringPlan) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator()
+                Text("正在恢复本机保存的模型复核…", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (tickets.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+''',
+    "show model review restore progress")
+
+device_test = BASE / "app/src/androidTest/java/com/dualai/app/DeviceTest.kt"
+patch(device_test,
+    '''            ui.onAllNodes(hasText("一等奖方案概率", substring = true)).onFirst().assertExists()
+            runBlocking { check(db.drawDao().insert(extra) > 0L) }
+''',
+    '''            ui.onAllNodes(hasText("一等奖方案概率", substring = true)).onFirst().assertExists()
+            ui.onNodeWithText("数据").performClick()
+            awaitText("冷热号")
+            ui.onNodeWithText("选号").performClick()
+            awaitText("正式选号")
+            awaitText("已从本机恢复上次生成的5注号码。")
+            ui.onAllNodes(hasText("本套方案精确覆盖结果", substring = true)).onFirst().assertExists()
+            runBlocking { check(db.drawDao().insert(extra) > 0L) }
+''',
+    "device test selection tab navigation restores generated plan")
+patch(device_test,
+    '''                db.aiAnalysisGateDao().invalidate("SSQ")
+''',
+    '''                db.aiAnalysisGateDao().invalidate("SSQ")
+                db.ticketDao().deletePlanBySlot(GeneratedPlanPayloadCodec.slot("SSQ", false))
+''',
+    "device test removes generated plan fixture")
+
+app_gradle = BASE / "app/build.gradle.kts"
+patch(app_gradle, '        versionCode = 12\n        versionName = "1.1.1"',
+    '        versionCode = 13\n        versionName = "1.1.2"', "bump app version")
+home = BASE / "app/src/main/java/com/dualai/app/ui/screens/HomeScreen.kt"
+patch(home, 'Text("V1.1.0"', 'Text("V1.1.2"', "home version label")
+settings = BASE / "app/src/main/java/com/dualai/app/ui/screens/SettingsScreen.kt"
+patch(settings, 'Text("V1.1.0不强制注册', 'Text("V1.1.2不强制注册', "settings version label")
+model = BASE / "app/src/main/java/com/dualai/app/domain/engine/ModelCompetitionEngine.kt"
+patch(model, 'V1.1.0快速方案仅支持5、10、20、30注', 'V1.1.2快速方案仅支持5、10、20、30注', "quick ticket version label")
+patch(selection, 'DUAL-PORTFOLIO-1.1.0', 'DUAL-PORTFOLIO-1.1.2', "formal portfolio model version")
+
+print("GENERATED_PLAN_PERSISTENCE_PATCH_OK")
