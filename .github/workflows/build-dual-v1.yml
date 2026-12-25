@@ -24,6 +24,8 @@ on:
       - "scripts/patch_device_ui_test_recreation.py"
       - "scripts/patch_paired_first_prize_ci.py"
       - "scripts/patch_mandatory_ai_gate.py"
+      - "scripts/patch_generated_plan_persistence.py"
+      - "scripts/CustomPlanDraftCodec.kt"
       - "scripts/patch_formal_model_integration.py"
       - "scripts/patch_first_prize_primary.py"
       - "scripts/patch_integrated_first_prize_test.py"
@@ -127,6 +129,9 @@ jobs:
 
       - name: Enforce mandatory AI preflight before formal selection
         run: python3 scripts/patch_mandatory_ai_gate.py
+
+      - name: Persist custom generated plans across navigation and backup
+        run: python3 scripts/patch_generated_plan_persistence.py
 
       - name: Package complete patched Android source
         run: |
