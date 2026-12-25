@@ -572,6 +572,7 @@ device_test_block = '''    @Test fun formalSelectionRequiresCurrentAiPreflight()
             runBlocking { fixtures.forEach { check(db.drawDao().insert(it) > 0L) } }
             ui.onNodeWithText("选号").performClick()
             awaitText("正式选号")
+            ui.onNodeWithText("正式选号").performClick()
             ui.onNodeWithText("双色球").performScrollTo().performClick()
             awaitText("硬性前置：先完成AI分析")
             awaitEnabledText("运行AI前置分析（A-H + R）")
