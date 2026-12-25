@@ -33,7 +33,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: dual-v1-build-${{ github.ref }}
+  group: dual-v1-build-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
