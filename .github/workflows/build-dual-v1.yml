@@ -72,12 +72,6 @@ jobs:
           test -f "dual_source/DUAL_AI_V1.0_Android/settings.gradle.kts"
           test -f "dual_source/DUAL_AI_V1.0_Android/app/build.gradle.kts"
 
-      - name: Package complete patched Android source
-        run: |
-          cp BUILD_DUAL_V1.md dual_source/DUAL_AI_V1.0_Android/BUILD_DUAL_V1.md
-          cd dual_source
-          zip -qr ../DUAL_AI_V1.1.0_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
-
       - name: Inspect V1.0 feature implementation
         run: python3 scripts/inspect_v1_features.py
 
@@ -95,6 +89,13 @@ jobs:
 
       - name: Integrate combination shape analytics for both lottery zones
         run: python3 scripts/patch_shape_metrics.py
+
+      - name: Package complete patched Android source
+        run: |
+          cp BUILD_DUAL_V1.md dual_source/DUAL_AI_V1.0_Android/BUILD_DUAL_V1.md
+          cd dual_source
+          zip -qr ../DUAL_AI_V1.1.0_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
+
 
       - name: Export patched source audit bundle
         run: python3 scripts/export_source_audit.py
