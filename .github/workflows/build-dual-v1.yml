@@ -127,10 +127,10 @@ jobs:
           set -eu
           if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          sdkmanager "emulator" "system-images;android-35;default;x86_64"
+          sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd -n DualCheck -k "system-images;android-35;default;x86_64" --device pixel_6
+          echo no | avdmanager create avd -n DualCheck -k "system-images;android-35;google_apis;x86_64" --device pixel_6
           avdmanager list avd
           INI="$(find "$HOME" /tmp -name "DualCheck.ini" -type f -print -quit 2>/dev/null || true)"
           if [ -n "$INI" ]; then export ANDROID_AVD_HOME="$(dirname "$INI")"; fi
@@ -146,15 +146,15 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-          gradle :app:connectedDebugAndroidTest
+          gradle :app:connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 5000 {} \; ; exit 1; }
           java -jar app/build/outputs/apk/release/apksigner.jar sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --out /tmp/smoke.apk app/build/outputs/apk/release/app-release-unsigned.apk
           adb install /tmp/smoke.apk
           adb shell am start -W -n com.dualai.app/.MainActivity
           sleep 12
           adb shell uiautomator dump /sdcard/screen.xml
-          adb shell cat /sdcard/screen.xml | grep -q '选号'
+          adb shell cat /sdcard/screen.xml | grep '选号' >/dev/null
           adb shell am force-stop com.dualai.app
           adb shell am start -W -n com.dualai.app/.MainActivity
           sleep 8
           adb shell uiautomator dump /sdcard/screen.xml
-          adb shell cat /sdcard/screen.xml | grep -q '选号'
+          adb shell cat /sdcard/screen.xml | grep '选号' >/dev/null
