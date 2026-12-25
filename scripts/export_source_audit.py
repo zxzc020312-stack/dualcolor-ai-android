@@ -31,6 +31,7 @@ explicit = [
     Path("scripts/patch_formal_model_integration.py"),
     Path("scripts/patch_first_prize_primary.py"),
     Path("scripts/patch_integrated_first_prize_test.py"),
+    Path("scripts/patch_memory_restore_test.py"),
     Path("scripts/export_source_audit.py"),
     Path("scripts/inspect_v1_features.py"),
 ]
