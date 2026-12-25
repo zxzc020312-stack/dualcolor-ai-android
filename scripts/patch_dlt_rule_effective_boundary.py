@@ -35,7 +35,7 @@ edit("app/src/main/java/com/dualai/app/domain/engine/TicketPrizeChecker.kt", [
 
 edit("app/src/main/java/com/dualai/app/domain/engine/TicketPrizeChecker.kt", [
     ('''if (!OfficialRules.isDlt2026Draw(issue, drawDate)) {
-            return TicketPrizeCheck(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, null, frontHits, backHits, "该期未同时达到第26014期及2026-02-02开奖日期的新规边界，暂不自动判奖，避免误判。")
+            return TicketPrizeCheck(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, null, frontHits, backHits, "该期属于2026-01-31之前的大乐透旧规则，当前自动核对暂不判奖，避免误判。")
         }''',
      '''if (!OfficialRules.isDlt2026Draw(issue, drawDate)) {
             val legacyTopTier = when {
