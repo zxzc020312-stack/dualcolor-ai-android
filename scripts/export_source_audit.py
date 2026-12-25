@@ -27,6 +27,11 @@ explicit = [
     Path("scripts/patch_android17_camera_fallback.py"),
     Path("scripts/patch_historical_backtest_and_api15_camera.py"),
     Path("scripts/patch_historical_feed_parser_resilience.py"),
+    Path("scripts/apply_ui_refresh_runner.py"),
+    Path("scripts/patch_formal_model_integration.py"),
+    Path("scripts/patch_first_prize_primary.py"),
+    Path("scripts/patch_integrated_first_prize_test.py"),
+    Path("scripts/export_source_audit.py"),
     Path("scripts/inspect_v1_features.py"),
 ]
 files = set()
