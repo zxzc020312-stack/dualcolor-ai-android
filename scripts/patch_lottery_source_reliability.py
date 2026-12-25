@@ -210,12 +210,12 @@ replace_required(
     'policy.providerGroupBySource[it]',
     "use provider grouping map"
 )
-replace_required(
-    backup_data,
-    'independenceGroupBySource = mapOf(',
-    'providerGroupBySource = mapOf(',
-    "rename default source provider grouping"
-)
+backup_content = backup_data.read_text(encoding="utf-8")
+if "independenceGroupBySource = mapOf(" in backup_content:
+    backup_content = backup_content.replace("independenceGroupBySource = mapOf(", "providerGroupBySource = mapOf(")
+    backup_data.write_text(backup_content, encoding="utf-8")
+elif "providerGroupBySource = mapOf(" not in backup_content:
+    raise SystemExit("default source provider grouping: expected source anchor not found in " + str(backup_data))
 replace_required(
     reconcile,
     '                chosen, "已通过${independentGroups.size}个独立来源组核验"\n',
