@@ -662,8 +662,8 @@ fun DataHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryG
 # Give Alpha03 a side-by-side application ID so it never overwrites the installed Alpha02 test app.
 gradle = root.parent.parent / "build.gradle.kts"
 replace_once(gradle, 'applicationIdSuffix = ".debug"', 'applicationIdSuffix = ".debug.alpha03"', "Alpha03 application ID suffix")
-replace_once(gradle, 'versionCode = 2', 'versionCode = 3', "Alpha03 version code")
-replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha03"', "Alpha03 version name")
+replace_once(gradle, 'versionCode = 2', 'versionCode = 4', "Alpha03 version code")
+replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha04"', "Alpha03 version name")
 replace_once(
     gradle,
     '    buildTypes {\n        debug {\n',
@@ -680,6 +680,82 @@ replace_once(
     '            signingConfig = signingConfigs.getByName("debug")\n',
     "explicit stable debug signing config"
 )
-replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha03"', "Alpha03 launcher label")
+replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha04"', "Alpha03 launcher label")
 
 print("Applied DUAL V1.0 feature restoration: latest draw numbers, system camera, hot/cold analysis, custom manual picker, and compact navigation.")
+
+# Alpha04: isolate lifecycle collectors without resetting the selected sub-tab.
+import re
+for screen in screens.glob("*.kt"):
+    source = screen.read_text(encoding="utf-8")
+    source = re.sub(r"(?m)^( +val \w+ by )(database\.\w+\(\)\.observeGame\(game.name\)\.collectAsStateWithLifecycle\(initialValue = emptyList\(\)\))$",
+                    r"\1androidx.compose.runtime.key(game) { \2 }", source)
+    source = source.replace("savedDraws.filter { it.verified }", "savedDraws.filter { it.game == game.name && it.verified && it.confirmedBy.isNotBlank() }")
+    screen.write_text(source, encoding="utf-8")
+
+policy = pkg / "domain/engine/NumberPreferencePolicy.kt"
+replace_once(policy, "object NumberPreferencePolicy {", """object NumberPreferencePolicy {
+    fun remaining(row: NumberPreferenceEntity, verifiedCount: Int): Int? {
+        val duration = row.durationDraws ?: return null
+        val elapsed = (verifiedCount - row.createdAtDrawCount).coerceAtLeast(0)
+        return (duration - elapsed).coerceAtLeast(0)
+    }
+""", "remaining draws")
+replace_once(policy, "row.durationDraws == null || currentVerifiedDrawCount - row.createdAtDrawCount < row.durationDraws",
+             "remaining(row, currentVerifiedDrawCount) != 0", "consistent expiry")
+selection = screens / "SelectionScreen.kt"
+anchor = '        SectionCard("固号与弃号管理") {'
+replace_once(selection, anchor, anchor + """
+            if (savedPreferences.isNotEmpty()) {
+                val groups = savedPreferences.groupBy { row ->
+                    Triple(row.side, row.kind, NumberPreferencePolicy.remaining(row, verifiedDraws.size))
+                }
+                groups.entries.sortedBy { it.key.third ?: Int.MAX_VALUE }.forEach { entry ->
+                    val (side, kind, left) = entry.key
+                    val area = if (game == LotteryGame.SSQ) {
+                        if (side == "FRONT") "红球" else "蓝球"
+                    } else if (side == "FRONT") "前区" else "后区"
+                    val label = if (kind == "FIXED") "固定" else "弃用"
+                    val numbers = entry.value.map { it.number }.sorted().joinToString(" ") { it.toString().padStart(2, '0') }
+                    val hint = when (left) {
+                        null -> "长期有效"
+                        0 -> if (kind == "FIXED") "已到期，解除固定" else "已到期，可重新入选"
+                        1 -> "剩 1 期，下一期核验后到期"
+                        else -> "剩 " + left + " 期"
+                    }
+                    Text("$area · $label  $numbers  |  $hint",
+                        color = if (left == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Text("按本地已核验开奖总数的增量计期，补录往期也会计入。重新保存会重设全部输入号码的有效期。", style = MaterialTheme.typography.bodySmall)
+            }
+""", "expiry reminders")
+replace_once(selection, 'require(verifiedDraws.size >= 20) { "请先更新至少20期已核验开奖数据',
+    'require(preferenceDurationInput.toIntOrNull() == 0 || (fixedFront + fixedBack + excludedFront + excludedBack).isEmpty() || verifiedDraws.size >= 20) { "请先更新至少20期已核验开奖数据', "allow clearing or permanent preferences offline")
+
+test = root.parent / "test/java/com/dualai/app/domain/engine/PreferenceExpiryTest.kt"
+test.write_text("""package com.dualai.app.domain.engine
+
+import com.dualai.app.data.local.NumberPreferenceEntity
+import com.dualai.app.domain.model.LotteryGame
+import org.junit.Assert.*
+import org.junit.Test
+
+class PreferenceExpiryTest {
+    private val row = NumberPreferenceEntity(game="SSQ", side="FRONT", number=7, kind="FIXED", createdAtDrawCount=20, durationDraws=3)
+    @Test fun countdown() {
+        assertEquals(listOf(3,3,2,1,0,0), (19..24).map { NumberPreferencePolicy.remaining(row,it) })
+    }
+    @Test fun permanent() {
+        assertNull(NumberPreferencePolicy.remaining(row.copy(durationDraws=null), 300))
+    }
+    @Test fun releasesBoth() {
+        val rows = listOf(row, row.copy(kind="EXCLUDED", number=8))
+        assertEquals(rows, NumberPreferencePolicy.evaluate(LotteryGame.SSQ, rows, 22).active)
+        assertEquals(rows, NumberPreferencePolicy.evaluate(LotteryGame.SSQ, rows, 23).expired)
+    }
+    @Test(expected=IllegalArgumentException::class) fun rejectOtherGame() {
+        NumberPreferencePolicy.evaluate(LotteryGame.DLT, listOf(row), 21)
+    }
+}
+""", encoding="utf-8")
