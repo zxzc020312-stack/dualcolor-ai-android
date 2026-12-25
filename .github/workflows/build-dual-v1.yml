@@ -1,4 +1,4 @@
-name: DUAL AI V1.0 Android Build
+name: DUAL AI V1.1.2 Android Build
 
 on:
   push:
@@ -130,8 +130,8 @@ jobs:
 
       - name: Package complete patched Android source
         run: |
-          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.0.md <<'EOF'
-          # DUAL AI V1.1.0 Android Source
+          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.2.md <<'EOF'
+          # DUAL AI V1.1.2 Android Source
 
           This is the complete patched native Android project used by the CI build. It includes the application code, resources, offline OCR integration, local database, probability and portfolio-coverage engines, model experiments, and regression tests. The patch scripts are not required to build this extracted project.
 
@@ -158,7 +158,7 @@ jobs:
           cd dual_source/DUAL_AI_V1.0_Android
           find . -type f ! -name 'MANIFEST.sha256' ! -path '*/build/*' ! -path '*/.gradle/*' ! -path '*/.idea/*' -print0 | sort -z | xargs -0 sha256sum > MANIFEST.sha256
           cd ..
-          zip -qr ../DUAL_AI_V1.1.0_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
+          zip -qr ../DUAL_AI_V1.1.2_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
 
 
       - name: Export patched source audit bundle
@@ -217,12 +217,12 @@ jobs:
       - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.0-alpha03-debug-apk
+          name: dual-ai-v1.1.2-alpha03-apk
           path: |
             dual_source/DUAL_AI_V1.0_Android/replay/*.jar
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/*
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
-            DUAL_AI_V1.1.0_Android_Source.zip
+            DUAL_AI_V1.1.2_Android_Source.zip
             dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
           if-no-files-found: error
           retention-days: 14
@@ -310,7 +310,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.0-android17-test-results
+          name: dual-ai-v1.1.2-android17-test-results
           path: |
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/android17-test-results/**
             dual_source/DUAL_AI_V1.0_Android/app/build/reports/android17-tests/**
