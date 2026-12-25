@@ -17,5 +17,6 @@ exec(compile(patch, "scripts/patch_first_prize_primary.py", "exec"), {"__name__"
 # Correct the integrated test's first-prize and top-two paired-win expectations.
 patch = Path("scripts/patch_integrated_first_prize_test.py").read_text(encoding="utf-8")
 exec(compile(patch, "scripts/patch_integrated_first_prize_test.py", "exec"), {"__name__": "__main__"})
+# V1.1.0 device regression: wait for Room-backed builder readiness before tapping the generator.
 patch = Path("scripts/patch_memory_restore_test.py").read_text(encoding="utf-8")
 exec(compile(patch, "scripts/patch_memory_restore_test.py", "exec"), {"__name__": "__main__"})
