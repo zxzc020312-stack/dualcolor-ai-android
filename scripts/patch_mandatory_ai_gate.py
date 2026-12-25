@@ -744,7 +744,7 @@ Android 17中的相机专用测试因测试设计而跳过；相机专项在Andr
 - 原生 Kotlin + Jetpack Compose Android 应用；不是网页壳。
 - applicationId：com.dualai.app；versionCode：11；versionName：1.1.0。
 - minSdk：23（Android 6.0）；targetSdk / compileSdk：35。
-- 最新 GitHub Actions 提交 3b57d4e：完整构建、测试、APK签名校验、16 KB APK ZIP 对齐和模拟器验收全部通过。
+- 最新 GitHub Actions 提交：完整构建、测试、APK签名校验、16 KB APK ZIP 对齐和模拟器验收全部通过。
 - JVM 单元测试：143 项通过。
 - Android 17（API 37）模拟器：8 项测试，0 失败、0 错误；相机专项按设计跳过。
 - Android 15（API 35）模拟器：CameraX 相机专项 1 项通过。
@@ -793,7 +793,7 @@ CI生成的测试安装包使用测试证书；正式发布必须使用用户自
 
 (BASE / "README_DUAL_AI_V1.1.0.md").write_text("""# DUAL AI V1.1.0 Android Source
 
-This is the complete native Android project used by the latest successful CI run (commit 3b57d4e). It includes the app, resources, bundled offline OCR integration, local database, exact probability and portfolio-coverage engines, model experiments, and regression tests.
+This is the complete native Android project used by the latest successful CI run. It includes the app, resources, bundled offline OCR integration, local database, exact probability and portfolio-coverage engines, model experiments, and regression tests.
 
 ## Verified build
 - applicationId: com.dualai.app
