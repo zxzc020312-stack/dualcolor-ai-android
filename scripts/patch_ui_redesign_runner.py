@@ -91,3 +91,27 @@ if home.exists():
     if 'Text("V1.1.2"' not in source:
         raise SystemExit("V1.1.2 home-screen label was not found after the update.")
     home.write_text(source, encoding="utf-8")
+
+# Correct the selection-hub tab routing: manual selection and model experiments
+# must open their matching screens, not each other's destinations.
+hubs = ui / "Hubs.kt"
+if hubs.exists():
+    source = hubs.read_text(encoding="utf-8")
+    old = """                when (page) {
+                    1 -> BuilderScreen(game, onGameChange)
+                    3 -> CustomSelectionScreen(game, onGameChange)
+                    else -> SelectionScreen(game, plainMode, onGameChange, research = page == 2)
+                }"""
+    new = """                when (page) {
+                    0 -> SelectionScreen(game, plainMode, onGameChange, research = false)
+                    1 -> BuilderScreen(game, onGameChange)
+                    2 -> CustomSelectionScreen(game, onGameChange)
+                    else -> SelectionScreen(game, plainMode, onGameChange, research = true)
+                }"""
+    if new not in source:
+        if old not in source:
+            raise SystemExit("Could not find selection-hub tab routing block.")
+        source = source.replace(old, new, 1)
+    if old in source:
+        raise SystemExit("Selection-hub tab routing remains reversed.")
+    hubs.write_text(source, encoding="utf-8")
