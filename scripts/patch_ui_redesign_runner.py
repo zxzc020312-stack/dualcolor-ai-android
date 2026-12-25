@@ -80,3 +80,14 @@ icon.write_text("""<?xml version="1.0" encoding="utf-8"?>
 """, encoding="utf-8")
 
 print("V1.1.2 UI, jackpot-rarity disclosure, version metadata, and launcher icon patch applied.")
+
+# Keep the visible home-screen version label in sync with the Android package metadata.
+home = ui / "HomeScreen.kt"
+if home.exists():
+    source = home.read_text(encoding="utf-8")
+    source = source.replace('Text("V1.1.1"', 'Text("V1.1.2"', 1)
+    if 'Text("V1.1.1"' in source:
+        raise SystemExit("Stale V1.1.1 home-screen label remains.")
+    if 'Text("V1.1.2"' not in source:
+        raise SystemExit("V1.1.2 home-screen label was not found after the update.")
+    home.write_text(source, encoding="utf-8")
