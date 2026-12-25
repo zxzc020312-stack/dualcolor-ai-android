@@ -97,6 +97,12 @@ patch(vault,
     '"sync_status","backtest_runs","saved_plans","ai_analysis_gates"',
     "legacy vault table migration")
 
+draw_daos = BASE / "app/src/main/java/com/dualai/app/data/local/Daos.kt"
+patch(draw_daos,
+    '    @Insert(onConflict = OnConflictStrategy.IGNORE)\n    suspend fun insert(draw: DrawEntity): Long',
+    '    @Insert(onConflict = OnConflictStrategy.IGNORE)\n    suspend fun insert(draw: DrawEntity): Long\n\n    @Query("DELETE FROM draws WHERE game = :game AND issue = :issue")\n    suspend fun deleteByIssue(game: String, issue: String): Int',
+    "draw fixture cleanup dao")
+
 gate_engine = BASE / "app/src/main/java/com/dualai/app/domain/engine/AiAnalysisGate.kt"
 gate_engine.parent.mkdir(parents=True, exist_ok=True)
 gate_engine.write_text('''package com.dualai.app.domain.engine
@@ -513,6 +519,68 @@ class AiAnalysisGateTest {
     }
 }
 ''', encoding="utf-8")
+
+device_test = BASE / "app/src/androidTest/java/com/dualai/app/DeviceTest.kt"
+device_test_block = '''    @Test fun formalSelectionRequiresCurrentAiPreflight() {
+        awaitText("首页")
+        val app = ui.activity.application as DualApplication
+        val db = app.database
+        val fixtures = (1..20).map { index ->
+            val date = java.time.LocalDate.of(2025, 1, 1).plusDays((index - 1).toLong())
+            val dateText = date.toString()
+            DrawEntity(
+                game = "SSQ",
+                issue = "2099" + index.toString().padStart(3, '0'),
+                drawDate = dateText,
+                frontNumbers = "01,03,05,07,09,11",
+                backNumbers = "02",
+                source = "test-fixture",
+                sourceUrl = null,
+                verified = true,
+                rawPayloadHash = "a".repeat(64),
+                drawDateBoundaryEpochMillis = date.atStartOfDay(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli(),
+                confirmedBy = "test-fixture"
+            )
+        }
+        val extra = fixtures.last().copy(
+            issue = "2099021",
+            drawDate = "2025-01-21",
+            rawPayloadHash = "b".repeat(64),
+            drawDateBoundaryEpochMillis = java.time.LocalDate.of(2025, 1, 21)
+                .atStartOfDay(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
+        )
+        try {
+            runBlocking { fixtures.forEach { check(db.drawDao().insert(it) > 0L) } }
+            ui.onNodeWithText("选号").performClick()
+            awaitText("硬性前置：先完成AI分析")
+            awaitEnabledText("运行AI前置分析（A-H + R）")
+            ui.onNodeWithText("先完成AI分析（正式选号已锁定）").assertIsNotEnabled()
+            ui.onNodeWithText("运行AI前置分析（A-H + R）").performScrollTo().performClick()
+            ui.waitUntil(60000) {
+                ui.onAllNodes(hasText("本次前置分析已通过", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            awaitEnabledText("生成正式方案 + AI交叉审查")
+            runBlocking { check(db.drawDao().insert(extra) > 0L) }
+            ui.waitUntil(60000) {
+                ui.onAllNodes(hasText("上次分析与当前开奖数据", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText("先完成AI分析（正式选号已锁定）").assertIsNotEnabled()
+            android.util.Log.i("DualAiGateTest", "FORMAL_SELECTION_HARD_GATE_OK")
+        } finally {
+            runBlocking {
+                fixtures.forEach { db.drawDao().deleteByIssue(it.game, it.issue) }
+                db.drawDao().deleteByIssue(extra.game, extra.issue)
+                db.aiAnalysisGateDao().invalidate("SSQ")
+            }
+            runCatching { ui.onNodeWithText("首页").performClick() }
+        }
+    }
+
+'''
+patch(device_test,
+    '    @Test fun encryptedBackup() {',
+    device_test_block + '    @Test fun encryptedBackup() {',
+    "device test enforces AI preflight before formal selection")
 
 audit = Path("scripts/export_source_audit.py")
 patch(audit,
