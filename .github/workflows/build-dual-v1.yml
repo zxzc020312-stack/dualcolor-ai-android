@@ -18,7 +18,11 @@ on:
       - "scripts/patch_historical_feed_parser_resilience.py"
       - "scripts/apply_ui_refresh_runner.py"
       - "scripts/apply_ui_refresh.py.gz.b64"
-      - "scripts/patch_memory_restore_test.py"\n      - "scripts/export_source_audit.py"
+      - "scripts/patch_memory_restore_test.py"
+      - "scripts/patch_formal_model_integration.py"
+      - "scripts/patch_first_prize_primary.py"
+      - "scripts/patch_integrated_first_prize_test.py"
+      - "scripts/export_source_audit.py"
   workflow_dispatch:
 
 permissions:
