@@ -19,8 +19,9 @@ edit("app/src/main/java/com/dualai/app/domain/rules/OfficialRules.kt", [
     fun isDlt2026Draw(issue: String, drawDate: String): Boolean =
         issue >= DLT_2026_EFFECTIVE_ISSUE && drawDate.take(10) >= DLT_2026_EFFECTIVE_DRAW_DATE
 
-''')
-])
+'''),
+    ('note = "七个奖级按前区、后区命中数判定；奖金金额受奖池及规则条款影响。"',
+     'note = "第26014期（2026-02-02开奖）起执行七个奖级规则；奖金金额受奖池及规则条款影响。"')
 
 edit("app/src/main/java/com/dualai/app/domain/engine/TicketPrizeChecker.kt", [
     ('import com.dualai.app.domain.rules.AwardTier\n', 'import com.dualai.app.domain.rules.AwardTier\nimport com.dualai.app.domain.rules.OfficialRules\n'),
