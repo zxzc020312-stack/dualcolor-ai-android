@@ -423,7 +423,7 @@ print("Seven-zone strategy integrated into model D, data review, and regression 
 # Strictly enforce the agreed DLT seven-zone cap: no more than two fixed
 # front numbers may come from any five-number zone. Never silently waive it.
 strategy_source = strategy.read_text(encoding="utf-8")
-strategy_anchor = '        val requiredPoolSize = minimumPoolSize(requiredTickets)\\n'
+strategy_anchor = '        val requiredPoolSize = minimumPoolSize(requiredTickets)'
 strategy_insert = '''        require(fixed.all { it in 1..35 } && excluded.all { it in 1..35 }) { "大乐透前区固号或弃号必须在01至35之间" }
         require(fixed.intersect(excluded).isEmpty()) { "同一号码不能同时设为固定和弃号" }
         require(fixed.groupingBy { zoneOf(it) }.eachCount().values.all { it <= 2 }) {
@@ -434,7 +434,7 @@ strategy_insert = '''        require(fixed.all { it in 1..35 } && excluded.all {
 if "七区规则要求每个五号码区最多固定2个" not in strategy_source:
     if strategy_source.count(strategy_anchor) != 1:
         raise SystemExit("Seven-zone fixed-number validation anchor mismatch.")
-    strategy_source = strategy_source.replace(strategy_anchor, strategy_insert, 1)
+    strategy_source = strategy_source.replace(strategy_anchor, strategy_insert.rstrip("\\n"), 1)
 strategy_source = strategy_source.replace(
 '''        val fixedConflict = fixed.groupBy { zoneOf(it) }.any { it.value.size > 2 }
         return "D模型七区候选池：" + zones + zoneExpansion + "；共" + pool.size + "/15个（热" + hot + "、温" + warm + "、冷" + cold + "；目标60/30/10），每区最多2个。" +
@@ -483,10 +483,10 @@ if "rejectsMoreThanTwoFixedNumbersInOneZone" not in test_source:
     }
 
 '''
-    close_index = test_source.rfind("\\n}")
+    close_index = test_source.rfind("}")
     if close_index < 0:
         raise SystemExit("SevenZoneStrategyTest class closing brace not found.")
-    test_source = test_source[:close_index] + "\\n" + new_test + test_source[close_index:]
+    test_source = test_source[:close_index] + new_test + test_source[close_index:]
     test.write_text(test_source, encoding="utf-8")
 
 print("Strict DLT per-zone fixed-number cap and regression test applied.")
