@@ -740,7 +740,7 @@ Android 17中的相机专用测试因测试设计而跳过；相机专项在Andr
 """, encoding="utf-8")
 
 
-(BASE / "README.md").write_text("""# 双彩 AI V1.1.0 — Android 应用
+(BASE / "README.md").write_text("""# 双彩 AI V1.1.2 — Android 应用
 
 > 唯一宗旨：在不虚构、不夸大、不承诺中奖的前提下，尽最大努力科学地研究预算内真实一等奖机会。公平随机开奖不能被历史冷热号或模型共识预测。
 
@@ -801,7 +801,7 @@ This is the complete native Android project used by the latest successful CI run
 
 ## Verified build
 - applicationId: com.dualai.app
-- versionCode: 11; versionName: 1.1.0
+- versionCode: 13; versionName: 1.1.2
 - Minimum Android: 6.0 / API 23
 - Compile/target SDK: 35
 - JDK 17; Gradle wrapper 8.11.1
@@ -891,7 +891,7 @@ Lottery model scores and historical patterns are experimental research signals, 
 - 不得把模拟器测试称为 Redmi K80 真机验收。
 """, encoding="utf-8")
 
-(BASE / "docs/RELEASE_CHECKLIST.md").write_text("""# V1.1.0 正式发布验收清单
+(BASE / "docs/RELEASE_CHECKLIST.md").write_text("""# V1.1.2 正式发布验收清单
 
 ## 已通过 CI
 - [x] 单注奖级概率与组合计数单元测试。
