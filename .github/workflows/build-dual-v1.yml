@@ -200,6 +200,13 @@ jobs:
         run: |
           ZIPALIGN="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
           "$ZIPALIGN" -c -P 16 -v 4 dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Sign installable release APK for direct device testing
+        run: |
+          APK_DIR="dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release"
+          java -jar "$APK_DIR/apksigner.jar" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$APK_DIR/app-release.apk" "$APK_DIR/app-release-unsigned.apk"
+          java -jar "$APK_DIR/apksigner.jar" verify --print-certs "$APK_DIR/app-release.apk"
+          test -s "$APK_DIR/app-release.apk"
       - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:
