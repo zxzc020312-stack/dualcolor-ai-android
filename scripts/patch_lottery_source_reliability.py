@@ -2,6 +2,7 @@ from pathlib import Path
 
 root = Path("dual_source/DUAL_AI_V1.0_Android/app/src/main/java/com/dualai/app")
 data = root / "data/OfficialLotteryDataSources.kt"
+home = root / "ui/screens/HomeScreen.kt"
 sync = root / "data/local/DrawSyncRepository.kt"
 tests = Path("dual_source/DUAL_AI_V1.0_Android/app/src/androidTest/java/com/dualai/app/DeviceTest.kt")
 
@@ -12,6 +13,20 @@ def replace_required(path: Path, old: str, new: str, label: str):
     if old not in content:
         raise SystemExit(label + ": expected source anchor not found in " + str(path))
     path.write_text(content.replace(old, new, 1), encoding="utf-8")
+
+# The source adapters are also used by optional background sync, not only manual refresh.
+replace_required(
+    data,
+    '/** Website JSON endpoints, not documented public developer APIs. Requests are low-frequency and user-triggered. */',
+    '/** Website JSON endpoints, not documented public developer APIs. Requests are low-frequency and run only on manual refresh or when the user enables background sync. */',
+    "accurate network request behavior"
+)
+replace_required(
+    home,
+    '数据来源为官方网站当前使用的网页接口，并非有公开SLA的开发者API；仅手动低频请求，网络失败时继续使用本地缓存。',
+    '数据来源为官方网站当前使用的网页接口，并非有公开SLA的开发者API；手动更新按需请求，后台自动更新可在设置中关闭；网络失败时继续使用本地缓存。',
+    "accurate sync disclosure in home screen"
+)
 
 # 17500 publishes the two feeds with the _asc suffix, not /ssq.txt or /dlt.txt.
 replace_required(
