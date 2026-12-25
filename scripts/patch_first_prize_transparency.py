@@ -227,6 +227,7 @@ class PlanAuditLockedFrontTest {
 test_path.write_text(test_source, encoding="utf-8")
 
 # 6) Version the functional optimizer/UI correction as V1.1.4.
+# This patch is intentionally run after the V1.1.3 draft/odds patch and before source manifest export.
 version_path = BASE / "app/build.gradle.kts"
 version_source = version_path.read_text(encoding="utf-8")
 old_version = '        versionCode = 14\n        versionName = "1.1.3"\n'
