@@ -148,6 +148,24 @@ replace_required(
     "Sporttery diagnostics"
 )
 
+worker = root / "data/DrawSyncWorker.kt"
+replace_required(
+    worker,
+    '''        val primaryReachable = results.allIndexed { index, report ->
+            val policy = if (LotteryGame.entries[index] == LotteryGame.SSQ) DefaultDrawSourceRegistry.ssqPolicy else DefaultDrawSourceRegistry.dltPolicy
+            report.sourceHealth.any { it.sourceId in policy.officialPrimarySourceIds && it.reachable }
+        }
+        val hasAcceptedData = results.all { it.reconciliation.accepted.isNotEmpty() }
+        if (primaryReachable && hasAcceptedData) Result.success() else Result.retry()
+''',
+    '''        // A confirmed two-provider backup quorum is a successful sync even when the official
+        // website is temporarily unreachable. Retry only when at least one game has no accepted data.
+        val hasAcceptedData = results.all { it.reconciliation.accepted.isNotEmpty() }
+        if (hasAcceptedData) Result.success() else Result.retry()
+''',
+    "background sync accepts verified backup quorum"
+)
+
 # The status message must describe which source was actually accepted, not merely reachable.
 replace_required(
     sync,
