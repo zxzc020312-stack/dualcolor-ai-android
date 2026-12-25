@@ -14,6 +14,7 @@ on:
       - "scripts/patch_shape_metrics.py"
       - "scripts/patch_android_test_compat.py"
       - "scripts/patch_android17_camera_fallback.py"
+      - "scripts/patch_historical_backtest_and_api15_camera.py"
       - "scripts/export_source_audit.py"
   workflow_dispatch:
 
@@ -97,6 +98,9 @@ jobs:
 
       - name: Add graceful camera fallback and device-aware test
         run: python3 scripts/patch_android17_camera_fallback.py
+
+      - name: Add strict historical backtest and Android 15 camera test
+        run: python3 scripts/patch_historical_backtest_and_api15_camera.py
 
       - name: Package complete patched Android source
         run: |
@@ -206,7 +210,7 @@ jobs:
           emulator -list-avds | grep -F DualCheck
           adb start-server
           emulator -avd DualCheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated -camera-front emulated > /tmp/dual-avd.log 2>&1 &
-          trap 'tail -25 /tmp/dual-avd.log; timeout 8 adb logcat -b crash -d | tail -60; timeout 8 adb emu kill || true' EXIT
+          trap 'tail -25 /tmp/dual-avd.log; tail -25 /tmp/dual-camera-avd.log 2>/dev/null || true; timeout 8 adb logcat -b crash -d | tail -60; timeout 8 adb emu kill || true' EXIT
           pid=$!; sleep 7; kill -0 $pid
           timeout 170 adb wait-for-device
           timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
@@ -232,6 +236,23 @@ jobs:
           sleep 8
           adb shell pidof com.dualai.app >/dev/null
           if adb logcat -d -s AndroidRuntime | grep -q 'FATAL EXCEPTION'; then exit 1; fi
+          adb emu kill || true
+          wait "$pid" || true
+          sdkmanager "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd -n DualCameraCheck -k "system-images;android-35;google_apis;x86_64" --device pixel_6
+          emulator -avd DualCameraCheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated -camera-front emulated > /tmp/dual-camera-avd.log 2>&1 &
+          pid2=$!
+          sleep 7; kill -0 "$pid2"
+          timeout 170 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          API_LEVEL="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+          echo "Camera test emulator API level: $API_LEVEL"
+          test "$API_LEVEL" = "35"
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          gradle :app:connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 5000 {} \; ; exit 1; }
 
       - name: Upload Android 17 instrumentation reports
         if: always()
