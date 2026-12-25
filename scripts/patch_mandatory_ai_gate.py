@@ -936,4 +936,20 @@ patch(
     "plain-language metric manual"
 )
 
+
+settings_version = BASE / "app/src/main/java/com/dualai/app/ui/screens/SettingsScreen.kt"
+patch(
+    settings_version,
+    'Text("V1.0不强制注册、不启用云同步、不接广告。',
+    'Text("V1.1.0不强制注册、不启用云同步、不接广告。',
+    "settings version label"
+)
+model_version = BASE / "app/src/main/java/com/dualai/app/domain/engine/ModelCompetitionEngine.kt"
+patch(
+    model_version,
+    'V1.0快速方案仅支持5、10、20、30注',
+    'V1.1.0快速方案仅支持5、10、20、30注',
+    "quick ticket error version label"
+)
+
 print("MANDATORY_AI_PREFLIGHT_GATE_PATCH_OK")
