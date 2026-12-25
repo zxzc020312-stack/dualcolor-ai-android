@@ -63,3 +63,4 @@ elif new_restore not in source:
 
 path.write_text(source, encoding="utf-8")
 print("DEVICE_UI_TEST_RECREATION_AND_GENERATOR_READINESS_PATCH_OK")
+# The workflow path is included in the trigger filter so CI policy changes are exercised.
