@@ -11,6 +11,7 @@ on:
       - "scripts/patch_missing_v1_features.py"
       - "scripts/patch_lottery_source_reliability.py"
       - "scripts/patch_zone_strategy.py"
+      - "scripts/patch_shape_metrics.py"
       - "scripts/export_source_audit.py"
   workflow_dispatch:
 
@@ -86,6 +87,9 @@ jobs:
       - name: Integrate DLT seven-zone research strategy
         run: python3 scripts/patch_zone_strategy.py
 
+      - name: Integrate combination shape analytics
+        run: python3 scripts/patch_shape_metrics.py
+
       - name: Export patched source audit bundle
         run: python3 scripts/export_source_audit.py
 
@@ -147,10 +151,10 @@ jobs:
           set -eu
           if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "system-images;android-37;google_apis;x86_64"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd -n DualCheck -k "system-images;android-35;google_apis;x86_64" --device pixel_6
+          echo no | avdmanager create avd -n DualCheck -k "system-images;android-37;google_apis;x86_64" --device pixel_6
           avdmanager list avd
           INI="$(find "$HOME" /tmp -name "DualCheck.ini" -type f -print -quit 2>/dev/null || true)"
           if [ -n "$INI" ]; then export ANDROID_AVD_HOME="$(dirname "$INI")"; fi
