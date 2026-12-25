@@ -56,5 +56,23 @@ if device_test.exists():
         raise SystemExit("Could not replace the flaky memoryAndRestore instrumentation test.")
     device_test.write_text(updated, encoding="utf-8")
     print("Android device test now verifies saved-plan persistence across Activity recreation.")
+    if "fun selectionHubTabsOpenCorrectScreens()" not in updated:
+        test = """
+    @Test fun selectionHubTabsOpenCorrectScreens(){
+        awaitText("首页")
+        ui.onNodeWithText("选号").performClick()
+        awaitText("正式选号")
+        ui.onNodeWithText("手动选号").performClick()
+        awaitText("自定义选号")
+        ui.onNodeWithText("模型实验").performClick()
+        awaitText("仅供回测和开奖前锁定")
+        android.util.Log.i("DualNavigationTest", "SELECTION_HUB_TABS_ROUTE_CORRECTLY")
+    }
+"""
+        close = updated.rfind("\n}")
+        if close < 0:
+            raise SystemExit("Could not find DeviceTest class closing brace.")
+        updated = updated[:close] + "\n" + test + updated[close:]
+
 else:
     raise SystemExit("DeviceTest.kt was not found in the extracted Android source.")
