@@ -80,7 +80,7 @@ if device_test.exists():
     # Keep this smoke test focused on generation, game switching and camera; the
     # save button can be conditionally hidden while a generated plan is stale.
     select_start = updated.index("    @Test fun selectAndCapture() {")
-    select_end = updated.index("\\n    }", select_start)
+    select_end = updated.index("\n    }", select_start)
     select_block = updated[select_start:select_end]
     save_flow = """        ui.onNodeWithText("保存到 A").performScrollTo().performClick()
         awaitText("确认写入A")
