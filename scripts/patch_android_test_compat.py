@@ -82,16 +82,12 @@ if device_test.exists():
     select_start = updated.index("    @Test fun selectAndCapture() {")
     select_end = updated.index("\n    }", select_start)
     select_block = updated[select_start:select_end]
-    save_start = select_block.find('        ui.onNodeWithText("保存到 A")')
-    if save_start >= 0:
-        save_end_marker = '        awaitText("A 已保存")'
-        save_end = select_block.find(save_end_marker, save_start)
-        if save_end < 0:
-            raise SystemExit("Found save action but not its completion marker in selectAndCapture.")
-        save_end += len(save_end_marker)
-        select_block = select_block[:save_start] + select_block[save_end:]
-    # If the source already omits the save action, leave the smoke test unchanged.
-    updated = updated[:select_start] + select_block + updated[select_end:]
+    # This smoke test focuses on generation, game switching and camera. Saved-plan
+    # persistence is covered independently by savedPlanSurvivesActivityRecreation.
+    select_lines = select_block.splitlines()
+    select_lines = [line for line in select_lines if not any(marker in line for marker in ("保存到", "确认写入", "A 已保存"))]
+    select_block = "\\n".join(select_lines)
+    updated = updated[:select_start] + select_block + updated[select_end:]    updated = updated[:select_start] + select_block + updated[select_end:]
 
     device_test.write_text(updated, encoding="utf-8")
     print("Android device test now verifies saved-plan persistence across Activity recreation.")
