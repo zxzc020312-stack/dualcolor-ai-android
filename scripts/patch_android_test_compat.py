@@ -76,6 +76,14 @@ if device_test.exists():
         raise SystemExit("Could not find selectAndCapture BuilderScreen navigation anchor.")
     updated = updated.replace(select_old, select_new, 1)
 
+    # Saving/restoring slot A is covered by savedPlanSurvivesActivityRecreation.
+    # Keep this smoke test focused on generation, game switching and camera; the
+    # save button can be conditionally hidden while a generated plan is stale.
+    select_save_pattern = r'(@Test fun selectAndCapture\\(\\)\\s*\\{.*?        awaitText\\("一、二等奖联合覆盖"\\)\\n).*?        awaitText\\("A 已保存"\\)\\n'
+    updated, save_count = re.subn(select_save_pattern, r"\\1", updated, count=1, flags=re.S)
+    if save_count != 1:
+        raise SystemExit("Could not isolate the save flow from selectAndCapture smoke test.")
+
     device_test.write_text(updated, encoding="utf-8")
     print("Android device test now verifies saved-plan persistence across Activity recreation.")
     if "fun selectionHubTabsOpenCorrectScreens()" not in updated:
