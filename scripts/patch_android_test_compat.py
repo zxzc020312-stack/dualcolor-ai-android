@@ -65,7 +65,7 @@ if device_test.exists():
         ui.onNodeWithText("手动选号").performClick()
         awaitText("自定义选号")
         ui.onNodeWithText("模型实验").performClick()
-        awaitText("仅供回测和开奖前锁定")
+        awaitText("仅供回测和开奖前锁定。实验结果不进入默认选号。")
         android.util.Log.i("DualNavigationTest", "SELECTION_HUB_TABS_ROUTE_CORRECTLY")
     }
 """
