@@ -5,7 +5,11 @@ test = project / "app/src/androidTest/java/com/dualai/app/DeviceTest.kt"
 text = test.read_text(encoding="utf-8")
 
 if "fun strictRollingBacktest()" not in text:
-    marker = "    @Test fun memoryAndRestore(){"
+    markers = (
+        "    @Test fun memoryAndRestore(){",
+        "    @Test fun savedPlanSurvivesActivityRecreation(){"
+    )
+    marker = next((candidate for candidate in markers if candidate in text), None)
     addition = '''    @Test fun strictRollingBacktest() {
         org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 37)
         awaitText("首页")
@@ -59,8 +63,8 @@ if "fun strictRollingBacktest()" not in text:
     }
 
 '''
-    if marker not in text:
-        raise SystemExit("DeviceTest insertion anchor not found")
+    if marker is None:
+        raise SystemExit("DeviceTest insertion anchor not found (expected either legacy or saved-plan persistence test)")
     text = text.replace(marker, addition + marker, 1)
     test.write_text(text, encoding="utf-8")
 
