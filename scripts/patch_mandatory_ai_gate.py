@@ -669,9 +669,9 @@ patch(audit,
 -----------
 - 完整Android Gradle构建通过；通用Debug APK和测试签名Release APK均已生成。
 - APK签名验证通过；16 KB APK ZIP alignment检查通过。
-- Android 17（API 37，16 KB页）模拟器：8项DeviceTest，0失败、0错误、1项跳过（相机专项只在API 35执行）。
+- Android 17（API 37，16 KB页）模拟器：9项DeviceTest，0失败、0错误、1项跳过（相机专项只在API 35执行）。
 - Android 15（API 35）模拟器：CameraX相机专项1项通过。
-- 149项JVM单元测试通过，0失败、0错误。
+- 153项JVM单元测试通过，0失败、0错误。
 - AI前置门槛端到端测试通过：先锁住正式选号，运行A-H+R后解锁；实际生成正式组合并显示一等奖概率；开奖证据变化后旧方案失效。
 - 加密备份/恢复、离线OCR、购买记录、号码生成、历史回测和网络来源信任自动化测试通过。
 - 新增上海福彩官方往期开奖页作为双色球区域官方回退源（最近100期），上海体彩官方最新开奖公告作为大乐透区域官方回退源（最新一期）；它们与中央官方源归入同一官方机构组，不计为独立摇奖源。500.com与17500.cn仍作为第三方交叉核对，数据上游独立性未证实。
@@ -703,8 +703,8 @@ patch(audit,
 ## 自动化测试
 | 环境/项目 | 结果 |
 |---|---:|
-| JVM单元测试 | 149通过，0失败 |
-| Android 17 / API 37 DeviceTest | 8项，0失败、0错误、1项跳过 |
+| JVM单元测试 | 153通过，0失败 |
+| Android 17 / API 37 DeviceTest | 9项，0失败、0错误、1项跳过 |
 | Android 15 / API 35 CameraX专项 | 1项通过 |
 | AI前置门槛与正式组合生成 | 通过 |
 | 离线OCR | 通过 |
@@ -749,8 +749,8 @@ Android 17中的相机专用测试因测试设计而跳过；相机专项在Andr
 - applicationId：com.dualai.app；versionCode：13；versionName：1.1.2。
 - minSdk：23（Android 6.0）；targetSdk / compileSdk：35。
 - 最新 GitHub Actions 提交：完整构建、测试、APK签名校验、16 KB APK ZIP 对齐和模拟器验收全部通过。
-- JVM 单元测试：149 项通过。
-- Android 17（API 37）模拟器：8 项测试，0 失败、0 错误；相机专项按设计跳过。
+- JVM 单元测试：153 项通过。
+- Android 17（API 37）模拟器：9 项测试，0 失败、0 错误；相机专项按设计跳过。
 - Android 15（API 35）模拟器：CameraX 相机专项 1 项通过。
 - APK 是测试签名包，不是正式商店生产签名包；尚未完成 Redmi K80 等实体设备验收。
 
@@ -805,8 +805,8 @@ This is the complete native Android project used by the latest successful CI run
 - Minimum Android: 6.0 / API 23
 - Compile/target SDK: 35
 - JDK 17; Gradle wrapper 8.11.1
-- 149 JVM tests passed.
-- Android 17 / API 37: 8 instrumentation tests, 0 failures, 0 errors; camera-only case skipped by design.
+- 153 JVM tests passed.
+- Android 17 / API 37: 9 instrumentation tests, 0 failures, 0 errors; camera-only case skipped by design.
 - Android 15 / API 35: CameraX test passed.
 - APK signature verification and 16 KB ZIP alignment passed.
 
@@ -829,7 +829,7 @@ Lottery model scores and historical patterns are experimental research signals, 
 (BASE / "NEXT_STEPS.md").write_text("""# DUAL AI V1.1.2 下一步构建与验收
 
 ## 已通过的自动化验收
-- [x] Android Gradle 完整构建、JVM 149 项单元测试。
+- [x] Android Gradle 完整构建、JVM 153 项单元测试。
 - [x] Android 17（API 37）模拟器 8 项测试：0 失败、0 错误、1 项按设计跳过。
 - [x] Android 15（API 35）CameraX 相机专项 1 项通过。
 - [x] AI 前置门槛、正式组合实际生成、一等奖概率面板、开奖数据变化后旧授权失效。
@@ -866,7 +866,7 @@ Lottery model scores and historical patterns are experimental research signals, 
 
 ## 已经通过 CI 的项目（不再是构建阻塞）
 - Android Gradle 完整构建和 APK 产出。
-- JVM 149 项单元测试。
+- JVM 153 项单元测试。
 - Android 17（API 37）模拟器 8 项测试：0 失败、0 错误、1 项相机专项按设计跳过。
 - Android 15（API 35）CameraX 相机专项 1 项通过。
 - AI 前置门槛、正式组合生成、开奖证据变化后旧方案失效、备份恢复后清除旧授权。
@@ -897,7 +897,7 @@ Lottery model scores and historical patterns are experimental research signals, 
 - [x] 单注奖级概率与组合计数单元测试。
 - [x] 多注去重后一等奖覆盖率与精确并集测试。
 - [x] 多注任意奖覆盖率算法通过单注对照和多注小样本穷举测试。
-- [x] Android Gradle 完整构建与 149 项 JVM 测试。
+- [x] Android Gradle 完整构建与 153 项 JVM 测试。
 - [x] AI 前置门槛、正式组合生成和旧授权失效保护。
 - [x] 开奖前锁定/严格滚动回测核心逻辑自动化测试。
 - [x] 购买记录、离线 OCR 待确认、加密备份/恢复自动化测试。
@@ -1282,10 +1282,18 @@ patch(selection,
             lockMessage = "本机保存的号码记录无法读取：" + (it.message ?: "数据格式错误") + "。原始记录未删除。"
             return@LaunchedEffect
         }
+        if (snapshot.ticketCount !in listOf(5, 10, 20, 30)) {
+            restoredPlanSavedAt = record.savedAt
+            return@LaunchedEffect
+        }
+        if (count != snapshot.ticketCount) {
+            count = snapshot.ticketCount
+            return@LaunchedEffect
+        }
         val fingerprintStillMatches = snapshot.aiFingerprint.isNotBlank() &&
             snapshot.aiFingerprint == AiAnalysisGate.fingerprint(game, verifiedDraws, snapshot.ticketCount, constraints) &&
             (research || (aiAnalysisReady && aiAnalysisGate?.fingerprint == snapshot.aiFingerprint))
-        if (!fingerprintStillMatches || snapshot.ticketCount != count || snapshot.tickets.any { it.game != game }) {
+        if (!fingerprintStillMatches || snapshot.tickets.any { it.game != game }) {
             restoredPlanSavedAt = record.savedAt
             return@LaunchedEffect
         }
@@ -1369,6 +1377,13 @@ patch(selection,
 
 device_test = BASE / "app/src/androidTest/java/com/dualai/app/DeviceTest.kt"
 patch(device_test,
+    '''            awaitText("硬性前置：先完成AI分析")
+''',
+    '''            awaitText("硬性前置：先完成AI分析")
+            ui.onNodeWithText("10注").performScrollTo().performClick()
+''',
+    "device test selects ten tickets before AI preflight")
+patch(device_test,
     '''            ui.onAllNodes(hasText("一等奖方案概率", substring = true)).onFirst().assertExists()
             runBlocking { check(db.drawDao().insert(extra) > 0L) }
 ''',
@@ -1377,7 +1392,8 @@ patch(device_test,
             awaitText("冷热号")
             ui.onNodeWithText("选号").performClick()
             awaitText("正式选号")
-            awaitText("已从本机恢复上次生成的5注号码。")
+            awaitText("已从本机恢复上次生成的10注号码。")
+            awaitText("A–H模型交叉审查 · 影子层")
             ui.onAllNodes(hasText("本套方案精确覆盖结果", substring = true)).onFirst().assertExists()
             runBlocking { check(db.drawDao().insert(extra) > 0L) }
 ''',
