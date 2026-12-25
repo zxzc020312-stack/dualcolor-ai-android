@@ -82,14 +82,15 @@ if device_test.exists():
     select_start = updated.index("    @Test fun selectAndCapture() {")
     select_end = updated.index("\n    }", select_start)
     select_block = updated[select_start:select_end]
-    save_flow = """        ui.onNodeWithText("保存到 A").performScrollTo().performClick()
-        awaitText("确认写入A")
-        ui.onNodeWithText("确认写入A").performScrollTo().performClick()
-        awaitText("A 已保存")
-"""
-    if save_flow not in select_block:
-        raise SystemExit("Could not isolate the save flow from selectAndCapture smoke test.")
-    select_block = select_block.replace(save_flow, "", 1)
+    save_start = select_block.find('        ui.onNodeWithText("保存到 A")')
+    if save_start >= 0:
+        save_end_marker = '        awaitText("A 已保存")'
+        save_end = select_block.find(save_end_marker, save_start)
+        if save_end < 0:
+            raise SystemExit("Found save action but not its completion marker in selectAndCapture.")
+        save_end += len(save_end_marker)
+        select_block = select_block[:save_start] + select_block[save_end:]
+    # If the source already omits the save action, leave the smoke test unchanged.
     updated = updated[:select_start] + select_block + updated[select_end:]
 
     device_test.write_text(updated, encoding="utf-8")
