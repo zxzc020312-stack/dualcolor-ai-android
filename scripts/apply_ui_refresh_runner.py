@@ -25,3 +25,5 @@ exec(compile(patch, "scripts/patch_memory_restore_test.py", "exec"), {"__name__"
 # DLT 2026 transition is issue 26014 (draw date 2026-02-02), not sales-open date.
 patch = Path("scripts/patch_dlt_rule_effective_boundary.py").read_text(encoding="utf-8")
 exec(compile(patch, "scripts/patch_dlt_rule_effective_boundary.py", "exec"), {"__name__": "__main__"})
+patch = Path("scripts/patch_selection_camera_test_split.py").read_text(encoding="utf-8")
+exec(compile(patch, "scripts/patch_selection_camera_test_split.py", "exec"), {"__name__": "__main__"})
