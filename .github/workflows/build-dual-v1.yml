@@ -87,7 +87,7 @@ jobs:
       - name: Integrate DLT seven-zone research strategy and ticket-count pool sizing
         run: python3 scripts/patch_zone_strategy.py
 
-      - name: Integrate combination shape analytics
+      - name: Integrate combination shape analytics for both lottery zones
         run: python3 scripts/patch_shape_metrics.py
 
       - name: Export patched source audit bundle

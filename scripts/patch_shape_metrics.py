@@ -169,6 +169,41 @@ replace_required(
     "shape-aware model E/F scoring"
 )
 
+replace_required(
+    engine,
+    '''        val backDistance=DoubleArray(width){ abs(backCombinations[it].sum()-snapshot.backMeanSum)/maxOf(1.0,snapshot.backMeanSum*0.20) }
+        val oddDistance=DoubleArray(width){ abs(backCombinations[it].count { n->n%2==1 }-snapshot.backMeanOddCount)*0.15 }
+        for(i in frontCombinations.indices) {
+            val front=frontCombinations[i]
+            val fScore=front.sumOf { scores.front[it] ?: 0.0 }
+            val fMask=mask(front) shl 16
+            val fShape=if(weight!=0.0) frontShape(front,snapshot) else 0.0
+            for(j in 0 until width) {
+                val index=i*width+j
+                val shape=if(weight==0.0) 0.0 else fShape-backDistance[j]-oddDistance[j]
+''',
+    '''        val backDistance=DoubleArray(width){ abs(backCombinations[it].sum()-snapshot.backMeanSum)/maxOf(1.0,snapshot.backMeanSum*0.20) }
+        val oddDistance=DoubleArray(width){ abs(backCombinations[it].count { n->n%2==1 }-snapshot.backMeanOddCount)*0.15 }
+        val backShapePenalty=DoubleArray(width) {
+            val shape = CombinationShapeAnalyzer.analyze(backCombinations[it], snapshot.game.backPoolSize)
+            abs(shape.span - snapshot.backMeanSpan) / maxOf(1.0, snapshot.backMeanSpan * 0.25) * 0.06 +
+                abs(shape.primeCount - snapshot.backMeanPrimeCount) * 0.04 +
+                abs(shape.compositeCount - snapshot.backMeanCompositeCount) * 0.02 +
+                abs(shape.lowCount - snapshot.backMeanLowCount) * 0.04 +
+                abs(shape.distinctTailCount - snapshot.backMeanTailKinds) * 0.02
+        }
+        for(i in frontCombinations.indices) {
+            val front=frontCombinations[i]
+            val fScore=front.sumOf { scores.front[it] ?: 0.0 }
+            val fMask=mask(front) shl 16
+            val fShape=if(weight!=0.0) frontShape(front,snapshot) else 0.0
+            for(j in 0 until width) {
+                val index=i*width+j
+                val shape=if(weight==0.0) 0.0 else fShape-backDistance[j]-oddDistance[j]-backShapePenalty[j]
+''',
+    "back-zone shape-aware model E/F scoring"
+)
+
 registry = main / "domain/engine/ResearchModelRegistry.kt"
 replace_required(
     registry,
@@ -201,7 +236,7 @@ replace_required(
                 Text("累计出现 " + feature.totalCount + " 次；最近20/50/100期分别出现 " + feature.count20 + "/" + feature.count50 + "/" + feature.count100 + " 次。")
                 Text("当前最多100期理论期望 " + String.format(Locale.ROOT, "%.2f", feature.expectedCount100) + " 次；Z值 " + String.format(Locale.ROOT, "%.2f", feature.zScore100) + "；遗漏 " + feature.gap + " 期。")
                 Text("20期趋势差 " + String.format(Locale.ROOT, "%.2f", feature.trendDelta20vs100) + "；指数加权率 " + String.format(Locale.ROOT, "%.3f", feature.exponentiallyWeightedRate) + "；近100期同尾率 " + String.format(Locale.ROOT, "%.1f%%", feature.tailRate * 100.0) + "。")
-                Text("第" + (feature.zoneId + 1) + "区；分区偏差分 " + String.format(Locale.ROOT, "%.2f", feature.zoneDeficitScore) + "；逻辑回归学习分 " + String.format(Locale.ROOT, "%.3f", feature.learnedScore) + "；上一期出现：" + if (feature.lastHit) "是" else "否" + "。")
+                Text("第" + (feature.zoneId + 1) + "区；分区偏差分 " + String.format(Locale.ROOT, "%.2f", feature.zoneDeficitScore) + "；逻辑回归学习分 " + String.format(Locale.ROOT, "%.3f", feature.learnedScore) + "；上一期出现：" + (if (feature.lastHit) "是" else "否") + "。")
                 Text("这些是历史样本特征，不是号码下期概率；Z值按当前可用窗口（最多100期）计算。")
             }
         },
