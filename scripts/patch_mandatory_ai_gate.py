@@ -329,7 +329,7 @@ patch(selection,
                 tickets = formal.tickets''',
     "formal generation requires successful AI review and revalidates snapshot")
 
-patch(selection,
+patch_last(selection,
     'com.dualai.app.domain.engine.ExperimentAudit.recheck(archive, verifiedDraws)',
     'com.dualai.app.domain.engine.ExperimentAudit.recheck(archive, currentDraws)',
     "formal archive recheck uses current trusted snapshot")
@@ -373,6 +373,10 @@ patch(selection,
     'Text(if (research) "实验组合仅用于核对与验证。" else "正式号码由数学覆盖引擎独立生成；A-H/R只提供可核验的影子意见，不把历史冷热当成预测概率。不会自动购票。", style = MaterialTheme.typography.bodySmall)',
     'Text(if (research) "实验组合仅用于核对与验证。" else "AI前置分析通过后，正式号码仍由数学覆盖引擎生成；A-H/R意见只作影子审查，不冒充中奖概率。不会自动购票。", style = MaterialTheme.typography.bodySmall)',
     "formal explanation")
+patch(selection,
+    '    LaunchedEffect(game, aiAnalysisReady) {',
+    '    LaunchedEffect(game, aiAnalysisReady, calculating) {',
+    "recheck stale results after calculation completes")
 patch(selection,
     '    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {',
     '''    LaunchedEffect(game, aiAnalysisReady) {
