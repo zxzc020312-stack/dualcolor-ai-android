@@ -374,12 +374,8 @@ patch(selection,
     'Text(if (research) "实验组合仅用于核对与验证。" else "AI前置分析通过后，正式号码仍由数学覆盖引擎生成；A-H/R意见只作影子审查，不冒充中奖概率。不会自动购票。", style = MaterialTheme.typography.bodySmall)',
     "formal explanation")
 patch(selection,
-    '    LaunchedEffect(game, aiAnalysisReady) {',
-    '    LaunchedEffect(game, aiAnalysisReady, calculating) {',
-    "recheck stale results after calculation completes")
-patch(selection,
     '    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {',
-    '''    LaunchedEffect(game, aiAnalysisReady) {
+    '''    LaunchedEffect(game, aiAnalysisReady, calculating) {
         if (!research && !aiAnalysisReady && tickets.isNotEmpty() && !calculating) {
             clearResults()
             error = "开奖数据或选号条件已变化；旧方案已作废，请重新完成AI前置分析。"
