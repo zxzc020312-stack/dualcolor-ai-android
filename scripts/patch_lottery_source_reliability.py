@@ -2,6 +2,7 @@ from pathlib import Path
 
 root = Path("dual_source/DUAL_AI_V1.0_Android/app/src/main/java/com/dualai/app")
 data = root / "data/OfficialLotteryDataSources.kt"
+sync = root / "data/local/DrawSyncRepository.kt"
 tests = Path("dual_source/DUAL_AI_V1.0_Android/app/src/androidTest/java/com/dualai/app/DeviceTest.kt")
 
 def replace_required(path: Path, old: str, new: str, label: str):
@@ -48,7 +49,110 @@ replace_required(
     "17500 request headers and diagnostics"
 )
 
-# Do not let an empty reconciliation pass because Kotlin all{} is true for an empty list.
+# CWL session bootstrap: mobile-compatible headers and explicit response diagnostics.
+replace_required(
+    data,
+    '''    private fun fetchSessionCookie(): String {
+        val connection = (URL(pageUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 12_000; readTimeout = 12_000
+            setRequestProperty("User-Agent", USER_AGENT); setRequestProperty("Accept", "text/html,*/*")
+        }
+        return try {
+            connection.inputStream.use { input -> while (input.read() != -1) { /* drain homepage response */ } }
+            connection.headerFields["Set-Cookie"].orEmpty().mapNotNull { it.substringBefore(';').takeIf(String::isNotBlank) }.joinToString("; ")
+        } finally { connection.disconnect() }
+    }
+''',
+    '''    private fun fetchSessionCookie(): String {
+        val connection = (URL(pageUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 15_000; readTimeout = 15_000; instanceFollowRedirects = true
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            setRequestProperty("Referer", "https://www.cwl.gov.cn/")
+            setRequestProperty("Connection", "keep-alive")
+        }
+        return try {
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val preview = connection.errorStream?.use { stream ->
+                    val bytes = ByteArray(256)
+                    val count = stream.read(bytes)
+                    if (count > 0) String(bytes, 0, count, Charsets.UTF_8) else ""
+                }.orEmpty()
+                error("中国福彩网会话页 HTTP " + code + ": " + preview.take(120))
+            }
+            connection.inputStream.use { input -> while (input.read() != -1) { /* drain homepage response */ } }
+            connection.headerFields["Set-Cookie"].orEmpty().mapNotNull { it.substringBefore(';').takeIf(String::isNotBlank) }.joinToString("; ")
+        } finally { connection.disconnect() }
+    }
+''',
+    "CWL session bootstrap"
+)
+
+# CWL API requests carry the same session context plus XHR/language headers.
+replace_required(
+    data,
+    '''            setRequestProperty("User-Agent", USER_AGENT); setRequestProperty("Accept", "application/json,text/plain,*/*")
+            setRequestProperty("Referer", referer); if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
+''',
+    '''            setRequestProperty("User-Agent", USER_AGENT); setRequestProperty("Accept", "application/json,text/plain,*/*")
+            setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            setRequestProperty("X-Requested-With", "XMLHttpRequest")
+            setRequestProperty("Connection", "keep-alive")
+            setRequestProperty("Referer", referer); if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
+''',
+    "CWL API headers"
+)
+replace_required(
+    data,
+    '            require(code in 200..299) { "中国福彩网 HTTP $code" }\n',
+    '            require(code in 200..299) { "中国福彩网 HTTP " + code + ": " + body.take(120) }\n',
+    "CWL API diagnostics"
+)
+
+# Sporttery uses the mobile lottery portal as its referer; the official endpoint
+# has returned HTTP 567 to the CI desktop referer.
+replace_required(
+    data,
+    '''            setRequestProperty("User-Agent", USER_AGENT); setRequestProperty("Accept", "application/json,text/plain,*/*")
+            setRequestProperty("Referer", "https://www.lottery.gov.cn/kj/kjlb.html?dlt")
+''',
+    '''            setRequestProperty("User-Agent", USER_AGENT); setRequestProperty("Accept", "application/json,text/plain,*/*")
+            setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            setRequestProperty("X-Requested-With", "XMLHttpRequest")
+            setRequestProperty("Origin", "https://m.lottery.gov.cn")
+            setRequestProperty("Referer", "https://m.lottery.gov.cn/")
+''',
+    "Sporttery mobile headers"
+)
+replace_required(
+    data,
+    '            require(code in 200..299) { "体彩官网 HTTP $code" }\n',
+    '            require(code in 200..299) { "体彩官网 HTTP " + code + ": " + body.take(120) }\n',
+    "Sporttery diagnostics"
+)
+
+# The status message must describe which source was actually accepted, not merely reachable.
+replace_required(
+    sync,
+    '''        val primaryReachable = report.sourceHealth.any { it.sourceId in when (game) {
+            LotteryGame.SSQ -> com.dualai.app.data.DefaultDrawSourceRegistry.ssqPolicy.officialPrimarySourceIds
+            LotteryGame.DLT -> com.dualai.app.data.DefaultDrawSourceRegistry.dltPolicy.officialPrimarySourceIds
+        } && it.reachable }
+''',
+    '''        val primaryAccepted = report.reconciliation.decisions.any { it.status == DrawIssueStatus.OFFICIAL_PRIMARY }
+''',
+    "primary source acceptance status"
+)
+replace_required(
+    sync,
+    '            append(when { !successful -> "未获得可用数据，保留历史记录"; primaryReachable -> "主源更新成功"; else -> "主源不可用，采用双备用源一致的结果" })\n',
+    '            append(when { !successful -> "未获得可用数据，保留历史记录"; primaryAccepted -> "主源核验更新成功"; else -> "主源未采纳，采用双备用源一致的结果" })\n',
+    "primary source status wording"
+)
+
+# Keep the network test non-vacuous: an empty accepted list is not a pass.
 replace_required(
     tests,
     '                check(report.sourceHealth.size==3)\n                check(report.reconciliation.accepted.all',
@@ -56,4 +160,4 @@ replace_required(
     "network reconciliation must be non-empty"
 )
 
-print("Lottery source reliability patch applied: corrected 17500 endpoints, redirects/headers, HTTP diagnostics, and non-vacuous network acceptance.")
+print("Lottery source patch applied: 17500 feeds, CWL session/API headers, Sporttery mobile headers, explicit HTTP diagnostics, truthful source status, and non-vacuous network acceptance.")
