@@ -9,6 +9,10 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
@@ -16,19 +20,28 @@ jobs:
           name: dual-ai-v1.0-alpha03-debug-apk
           run-id: 51766845554
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Test release on Android 11
+      - name: Test release on Android API ${{ matrix.api }}
         run: |
           set -eu
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
           keytool -genkeypair -alias smoke -keystore /tmp/test.p12 -storepass android -keyalg RSA -validity 2 -dname CN=Emulator
           java -jar app/build/outputs/apk/release/apksigner.jar sign --ks /tmp/test.p12 --ks-pass pass:android --out /tmp/check.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          sdkmanager "emulator" "system-images;android-30;google_apis;x86_64" >/tmp/sdk
-          echo no | avdmanager create avd -n DualQA -k "system-images;android-30;google_apis;x86_64" --device pixel
+          sdkmanager "emulator" "system-images;android-${{ matrix.api }};google_apis;x86_64" >/tmp/sdk
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n DualQA -k "system-images;android-${{ matrix.api }};google_apis;x86_64" --device pixel
           adb start-server
-          emulator -avd DualQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated -no-metrics -no-skin > /tmp/emulator.log 2>&1 &
+          avdmanager list avd
+          INI="$(find "$HOME" /tmp -name "DualQA.ini" -type f -print -quit 2>/dev/null || true)"
+          if [ -n "$INI" ]; then export ANDROID_AVD_HOME="$(dirname "$INI")"; fi
+          emulator -list-avds
+          emulator -list-avds | grep -F DualQA
+          adb start-server
+          emulator -avd DualQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated > /tmp/emulator.log 2>&1 &
           trap 'tail -30 /tmp/emulator.log; timeout 8 adb logcat -b crash -d | tail -50; timeout 8 adb emu kill || true' EXIT
-          timeout 200 adb wait-for-device
+          pid=$!; sleep 7; kill -0 $pid
+          timeout 140 adb wait-for-device
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb shell input keyevent 82
           adb install -g /tmp/check.apk
