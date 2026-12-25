@@ -1,5 +1,9 @@
 name: DUAL AI V1.1.2 Android Build
 
+concurrency:
+  group: dual-ai-android-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: ["dual-v1.0-rebuild", "dual-v1.1-first-prize-governance"]
