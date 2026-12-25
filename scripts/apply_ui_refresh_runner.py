@@ -7,3 +7,5 @@ exec(compile(decompress(payload), "scripts/apply_ui_refresh_payload.py", "exec")
 
 patch = Path("scripts/patch_formal_model_integration.py").read_text(encoding="utf-8")
 exec(compile(patch, "scripts/patch_formal_model_integration.py", "exec"), {"__name__": "__main__"})
+patch = Path("scripts/patch_device_test_wait.py").read_text(encoding="utf-8")
+exec(compile(patch, "scripts/patch_device_test_wait.py", "exec"), {"__name__": "__main__"})
