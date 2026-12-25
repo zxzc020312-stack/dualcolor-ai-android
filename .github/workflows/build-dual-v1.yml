@@ -128,10 +128,19 @@ jobs:
           if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sdkmanager "emulator" "system-images;android-35;default;x86_64"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n DualCheck -k "system-images;android-35;default;x86_64" --device pixel_6
+          avdmanager list avd
+          INI="$(find "$HOME" /tmp -name "DualCheck.ini" -type f -print -quit 2>/dev/null || true)"
+          if [ -n "$INI" ]; then export ANDROID_AVD_HOME="$(dirname "$INI")"; fi
+          emulator -list-avds
+          emulator -list-avds | grep -F DualCheck
+          adb start-server
           emulator -avd DualCheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated > /tmp/dual-avd.log 2>&1 &
-          trap 'tail -25 /tmp/dual-avd.log; adb logcat -b crash -d | tail -60; adb emu kill || true' EXIT
-          timeout 300 adb wait-for-device
+          trap 'tail -25 /tmp/dual-avd.log; timeout 8 adb logcat -b crash -d | tail -60; timeout 8 adb emu kill || true' EXIT
+          pid=$!; sleep 7; kill -0 $pid
+          timeout 170 adb wait-for-device
           timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
           adb shell input keyevent 82
           adb shell settings put global window_animation_scale 0
