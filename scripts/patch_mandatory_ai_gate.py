@@ -571,8 +571,6 @@ device_test_block = '''    @Test fun formalSelectionRequiresCurrentAiPreflight()
         try {
             runBlocking { fixtures.forEach { check(db.drawDao().insert(it) > 0L) } }
             ui.onNodeWithText("选号").performClick()
-            awaitText("正式选号")
-            ui.onAllNodesWithText("正式选号").onFirst().performClick()
             ui.onNodeWithText("双色球").performScrollTo().performClick()
             awaitText("硬性前置：先完成AI分析")
             awaitEnabledText("运行AI前置分析（A-H + R）")
@@ -582,9 +580,16 @@ device_test_block = '''    @Test fun formalSelectionRequiresCurrentAiPreflight()
                 ui.onAllNodes(hasText("本次前置分析已通过", substring = true)).fetchSemanticsNodes().isNotEmpty()
             }
             awaitEnabledText("生成正式方案 + AI交叉审查")
+            ui.onNodeWithText("生成正式方案 + AI交叉审查").performScrollTo().performClick()
+            ui.waitUntil(60000) {
+                ui.onAllNodes(hasText("本套方案精确覆盖结果", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onAllNodes(hasText("一等奖方案概率", substring = true)).onFirst().assertExists()
             runBlocking { check(db.drawDao().insert(extra) > 0L) }
             ui.waitUntil(60000) {
-                ui.onAllNodes(hasText("上次分析与当前开奖数据", substring = true)).fetchSemanticsNodes().isNotEmpty()
+                val stale = ui.onAllNodes(hasText("上次分析与当前开奖数据", substring = true)).fetchSemanticsNodes().isNotEmpty()
+                val oldResults = ui.onAllNodes(hasText("本套方案精确覆盖结果", substring = true)).fetchSemanticsNodes().isNotEmpty()
+                stale && !oldResults
             }
             ui.onNodeWithText("先完成AI分析（正式选号已锁定）").assertIsNotEnabled()
             android.util.Log.i("DualAiGateTest", "FORMAL_SELECTION_HARD_GATE_OK")
@@ -609,5 +614,27 @@ patch(audit,
     '    Path("scripts/patch_paired_first_prize_ci.py"),',
     '    Path("scripts/patch_paired_first_prize_ci.py"),\n    Path("scripts/patch_mandatory_ai_gate.py"),',
     "source audit includes mandatory AI gate patch")
+
+def append_ci_update(path, marker, section):
+    source = path.read_text(encoding="utf-8") if path.exists() else ""
+    if marker not in source:
+        path.write_text(source.rstrip() + "\n\n" + marker + "\n\n" + section.strip() + "\n", encoding="utf-8")
+
+ci_marker = "LATEST_CI_VALIDATION_E327"
+ci_section = """LATEST_CI_VALIDATION_E327
+
+最新 GitHub Actions Android 验收（提交 e327a6c，2026-12-25 UTC）：
+- Android Gradle 完整构建通过；生成通用 Debug APK 与可直接安装的测试签名 Release APK。
+- 包信息：applicationId=com.dualai.app，versionCode=11，versionName=1.1.0，minSdk=23（Android 6.0），targetSdk=35。
+- APK 使用 Android Debug 证书签名，仅用于测试安装；不是正式商店发布签名。
+- 16 KB APK ZIP alignment 检查通过；Android 17（API 37，16 KB 页）启动与自动化测试通过。
+- Android 17 模拟器：8 项 DeviceTest，0 失败、0 错误、1 项跳过（相机专项只在 API 35 执行）。
+- Android 15（API 35）模拟器：CameraX 相机专项 1 项通过。
+- 已通过用例包括：AI 前置门槛、号码生成与保存、严格滚动回测测试、离线 OCR、加密备份/恢复、网络来源信任流程。
+- 仍未完成：Redmi K80 等实体手机验收；真实官方/备用开奖端点长期可用性与多源独立性核验；完整真实历史数据滚动回测；证明任一模型稳定优于同注数随机基准；正式生产签名与商店合规发布。
+- 不得把模型分数、历史冷热或模型共识称为一等奖预测准确率；公平随机开奖的理论概率不因历史走势改变。
+"""
+append_ci_update(BASE / "BUILD_STATUS.txt", ci_marker, ci_section)
+append_ci_update(BASE / "TEST_REPORT.md", ci_marker, ci_section)
 
 print("MANDATORY_AI_PREFLIGHT_GATE_PATCH_OK")
