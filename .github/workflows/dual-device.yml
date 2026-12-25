@@ -65,6 +65,10 @@ jobs:
                   adb("input","swipe",470,1450,470,830,530)
               raise Exception(label)
           tap("选号")
+          tap("超级大乐透")
+          tap("生成 5 注")
+          time.sleep(10)
+          tap("本套方案精确覆盖结果",False)
           tap("自定义生成")
           tap("生成方案")
           tap("保存到 A")
@@ -74,11 +78,22 @@ jobs:
           time.sleep(5)
           tap("拍照并预览")
           tap("清除图片")
+          tap("打开手机自带相机")
+          time.sleep(5)
+          info=adb("dumpsys","activity","activities")
+          active=[x for x in info.splitlines() if 'ResumedActivity' in x or 'topResumedActivity' in x or 'Resumed:' in x]
+          print("ACTIVITY",active[:5],flush=True)
+          assert any("camera" in x.lower() for x in active), "system camera not resumed"
+          for _ in range(3):
+              adb("input","keyevent",4)
+              time.sleep(2)
+              if "com.dualai.app" in "".join(x for x in adb("dumpsys","activity","activities").splitlines() if 'ResumedActivity' in x or 'topResumedActivity' in x or 'Resumed:' in x):break
           tap("打开手机自带相机",False)
           adb("am","force-stop","com.dualai.app")
           adb("am","start","-W","-n","com.dualai.app/.MainActivity")
           time.sleep(5)
           tap("选号")
+          tap("超级大乐透")
           tap("看号码")
           tap("收起",False)
           PY
