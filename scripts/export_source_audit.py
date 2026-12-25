@@ -13,6 +13,7 @@ roots = [
     project / "app/src/test/java",
     project / "app/src/androidTest/java",
     project / "app/src/main/res/xml",
+    project / "app/src/main/res/drawable",
     project / "app/src/main/res/values",
 ]
 explicit = [
