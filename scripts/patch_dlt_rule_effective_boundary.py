@@ -22,7 +22,6 @@ edit("app/src/main/java/com/dualai/app/domain/rules/OfficialRules.kt", [
 ''')
 ])
 
-edit("app/src/main/java/com/dualaI/app/domain/engine/TicketPrizeChecker.kt", []) if False else None
 edit("app/src/main/java/com/dualai/app/domain/engine/TicketPrizeChecker.kt", [
     ('import com.dualai.app.domain.rules.AwardTier\n', 'import com.dualai.app.domain.rules.AwardTier\nimport com.dualai.app.domain.rules.OfficialRules\n'),
     ('    private const val DLT_NEW_RULE_DATE = "2026-01-31"\n', ''),
