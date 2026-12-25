@@ -22,6 +22,7 @@ on:
       - "scripts/patch_dlt_rule_effective_boundary.py"
       - "scripts/patch_selection_camera_test_split.py"
       - "scripts/patch_device_ui_test_recreation.py"
+      - "scripts/patch_paired_first_prize_ci.py"
       - "scripts/patch_formal_model_integration.py"
       - "scripts/patch_first_prize_primary.py"
       - "scripts/patch_integrated_first_prize_test.py"
