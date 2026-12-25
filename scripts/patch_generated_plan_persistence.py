@@ -43,12 +43,13 @@ write(rel, text)
 
 rel = "app/src/main/java/com/dualai/app/data/local/Daos.kt"
 text = read(rel)
-text = replace_once(
-    text,
-    "    @Insert(onConflict = OnConflictStrategy.IGNORE)\n    suspend fun addPlan(plan:SavedPlan):Long\n",
-    "    @Insert(onConflict = OnConflictStrategy.IGNORE)\n    suspend fun addPlan(plan:SavedPlan):Long\n    @Insert(onConflict = OnConflictStrategy.REPLACE)\n    suspend fun upsertPlan(plan:SavedPlan):Long\n",
-    "saved plan upsert DAO"
-)
+if "suspend fun upsertPlan(plan:SavedPlan)" not in text:
+    text = replace_once(
+        text,
+        "    @Insert(onConflict = OnConflictStrategy.IGNORE)\n    suspend fun addPlan(plan:SavedPlan):Long\n",
+        "    @Insert(onConflict = OnConflictStrategy.IGNORE)\n    suspend fun addPlan(plan:SavedPlan):Long\n    @Insert(onConflict = OnConflictStrategy.REPLACE)\n    suspend fun upsertPlan(plan:SavedPlan)\n",
+        "saved plan upsert DAO"
+    )
 write(rel, text)
 
 rel = "app/src/main/java/com/dualai/app/ui/screens/BuilderScreen.kt"
@@ -108,19 +109,19 @@ text = read(rel)
 text = replace_once(
     text,
     "import com.dualai.app.domain.engine.DrawValidation\nimport com.dualai.app.domain.engine.TicketPayloadCodec\n",
-    "import com.dualai.app.domain.engine.DrawValidation\nimport com.dualai.app.domain.engine.CustomPlanDraftCodec\nimport com.dualai.app.domain.engine.TicketPayloadCodec\n",
+    "import com.dualai.app.domain.engine.DrawValidation\nimport com.dualai.app.domain.engine.CustomPlanDraftCodec\nimport com.dualai.app.domain.engine.GeneratedPlanPayloadCodec\nimport com.dualai.app.domain.engine.TicketPayloadCodec\n",
     "backup codec import"
 )
 text = replace_once(
     text,
     "            val plans = parseArray(root,\"plans\",4) { item ->\n                val plan = SavedPlan(item.getString(\"slot\"),item.getString(\"payload\"),item.getLong(\"savedAt\"))\n                val rows = com.dualai.app.domain.engine.TicketPayloadCodec.decode(plan.payload)\n                require(rows.size in 1..30 && rows.all { plan.slot in listOf(it.game.name+\"A\",it.game.name+\"B\") })\n                plan\n            }\n",
-    "            val plans = parseArray(root,\"plans\",6) { item ->\n                val plan = SavedPlan(item.getString(\"slot\"),item.getString(\"payload\"),item.getLong(\"savedAt\"))\n                val comparisonSlots = LotteryGame.values().flatMap { listOf(it.name+\"A\",it.name+\"B\") }.toSet()\n                when {\n                    plan.slot in comparisonSlots -> {\n                        val rows = TicketPayloadCodec.decode(plan.payload)\n                        require(rows.size in 1..30 && rows.all { plan.slot == it.game.name+\"A\" || plan.slot == it.game.name+\"B\" })\n                    }\n                    plan.slot.startsWith(\"CUSTOM_DRAFT_\") -> {\n                        val draft = CustomPlanDraftCodec.decode(plan.payload)\n                        require(plan.slot == CustomPlanDraftCodec.slot(draft.game))\n                    }\n                    else -> error(\"备份中包含未知的自定义方案槽位\")\n                }\n                plan\n            }\n",
+    "            val plans = parseArray(root,\"plans\",10) { item ->\n                val plan = SavedPlan(item.getString(\"slot\"),item.getString(\"payload\"),item.getLong(\"savedAt\"))\n                val comparisonSlots = LotteryGame.values().flatMap { listOf(it.name+\"A\",it.name+\"B\") }.toSet()\n                when {\n                    plan.slot in comparisonSlots -> {\n                        val rows = TicketPayloadCodec.decode(plan.payload)\n                        require(rows.size in 1..30 && rows.all { plan.slot == it.game.name+\"A\" || plan.slot == it.game.name+\"B\" })\n                    }\n                    plan.slot.startsWith(\"__GENERATED__\") -> {\n                        val snapshot = GeneratedPlanPayloadCodec.decode(plan.payload)\n                        val expected = GeneratedPlanPayloadCodec.slot(snapshot.tickets.first().game.name, plan.slot.endsWith(\"_RESEARCH\"))\n                        require(plan.slot == expected)\n                    }\n                    plan.slot.startsWith(\"CUSTOM_DRAFT_\") -> {\n                        val draft = CustomPlanDraftCodec.decode(plan.payload)\n                        require(plan.slot == CustomPlanDraftCodec.slot(draft.game))\n                    }\n                    else -> error(\"备份中包含未知的自定义方案槽位\")\n                }\n                plan\n            }\n",
     "backup plan validation"
 )
 text = replace_once(
     text,
     "                \"对比方案 \"+plans.size+\" 份（仅填空位）\",\n",
-    "                \"对比方案 \"+plans.count { it.slot.endsWith(\"A\") || it.slot.endsWith(\"B\") }+\" 份 · 自定义草稿 \"+plans.count { it.slot.startsWith(\"CUSTOM_DRAFT_\") }+\" 份（仅填空位）\",\n",
+    "                \"对比方案 \"+plans.count { it.slot.endsWith(\"A\") || it.slot.endsWith(\"B\") }+\" 份 · 生成结果 \"+plans.count { it.slot.startsWith(\"__GENERATED__\") }+\" 份 · 自定义草稿 \"+plans.count { it.slot.startsWith(\"CUSTOM_DRAFT_\") }+\" 份（仅填空位）\",\n",
     "backup preview plan summary"
 )
 write(rel, text)
@@ -267,7 +268,10 @@ write(device_test_path, device_test_source)
 
 rel = "app/build.gradle.kts"
 text = read(rel)
-text = replace_once(text, "        versionCode = 12\n        versionName = \"1.1.1\"\n", "        versionCode = 13\n        versionName = \"1.1.2\"\n", "app version bump")
+if 'versionName = "1.1.1"' in text:
+    text = replace_once(text, "        versionCode = 12\n        versionName = \"1.1.1\"\n", "        versionCode = 13\n        versionName = \"1.1.2\"\n", "app version bump")
+elif 'versionName = "1.1.2"' not in text:
+    raise SystemExit("Unexpected app version while applying custom-plan persistence")
 write(rel, text)
 
 print("PASS: custom plan persistence patch applied")
