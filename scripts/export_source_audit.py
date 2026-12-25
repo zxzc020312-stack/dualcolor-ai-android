@@ -34,6 +34,7 @@ explicit = [
     Path("scripts/patch_memory_restore_test.py"),
     Path("scripts/patch_dlt_rule_effective_boundary.py"),
     Path("scripts/patch_selection_camera_test_split.py"),
+    Path("scripts/patch_device_ui_test_recreation.py"),
     Path("scripts/export_source_audit.py"),
     Path("scripts/inspect_v1_features.py"),
 ]
