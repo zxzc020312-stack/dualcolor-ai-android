@@ -23,6 +23,7 @@ on:
       - "scripts/patch_selection_camera_test_split.py"
       - "scripts/patch_device_ui_test_recreation.py"
       - "scripts/patch_paired_first_prize_ci.py"
+      - "scripts/patch_mandatory_ai_gate.py"
       - "scripts/patch_formal_model_integration.py"
       - "scripts/patch_first_prize_primary.py"
       - "scripts/patch_integrated_first_prize_test.py"
@@ -124,6 +125,9 @@ jobs:
       - name: Apply compact premium UI refresh
         run: python3 scripts/apply_ui_refresh_runner.py
 
+      - name: Enforce mandatory AI preflight before formal selection
+        run: python3 scripts/patch_mandatory_ai_gate.py
+
       - name: Package complete patched Android source
         run: |
           cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.0.md <<'EOF'
@@ -149,6 +153,7 @@ jobs:
           User data is stored locally. Export an in-app encrypted backup before uninstalling or changing signing keys. Never commit keystores, passwords, or personal lottery records to source control.
 
           Lottery model scores and historical patterns are experimental research signals, not probabilities or guarantees. Exact theoretical odds and unique-ticket coverage are calculated separately.
+          Formal selection is hard-gated by a completed A-H model analysis plus an equal-ticket-count R random baseline. The gate is invalidated after each draw-sync attempt and whenever the trusted draw snapshot, ticket count, or saved fixed/excluded number constraints change. At least 20 verified draws are required.
           EOF
           cd dual_source
           zip -qr ../DUAL_AI_V1.1.0_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
