@@ -194,7 +194,7 @@ replace_required(
 replace_required(
     tests,
     '                check(report.sourceHealth.size==3)\n                check(report.reconciliation.accepted.all',
-    '                check(report.sourceHealth.size==3)\n                val anyReachable = report.sourceHealth.any { it.reachable }\n                if (anyReachable) {\n                    check(report.reconciliation.accepted.isNotEmpty()) { "Reachable sources returned no independently verified rows for " + game.name + ": " + msg }\n                } else {\n                    check(report.reconciliation.accepted.isEmpty())\n                    check(report.sourceHealth.all { !it.reachable && !it.lastError.isNullOrBlank() })\n                    android.util.Log.i("DualSource", "NETWORK_OFFLINE " + game.name + " - local history must remain available")\n                }\n                check(report.reconciliation.accepted.all',
+    '                check(report.sourceHealth.size==4)\n                val anyReachable = report.sourceHealth.any { it.reachable }\n                if (anyReachable) {\n                    check(report.reconciliation.accepted.isNotEmpty()) { "Reachable sources returned no independently verified rows for " + game.name + ": " + msg }\n                } else {\n                    check(report.reconciliation.accepted.isEmpty())\n                    check(report.sourceHealth.all { !it.reachable && !it.lastError.isNullOrBlank() })\n                    android.util.Log.i("DualSource", "NETWORK_OFFLINE " + game.name + " - local history must remain available")\n                }\n                check(report.reconciliation.accepted.all',
     "network reconciliation must be non-empty"
 )
 
@@ -279,4 +279,349 @@ replace_required(
     "network quorum wording"
 )
 
+
+# Add official regional publication fallbacks. These are official regional lottery-center
+# publications, not independent draw mechanisms; they are grouped with the national official
+# source and are never counted as an independent third-party upstream.
+regional_classes = r'''
+class SwlcSsqOfficialDataSource : DrawDataSource {
+    override val sourceId: String = "swlc.net.cn"
+    private val pageUrl = "https://www.swlc.net.cn/lottery/ssq.html?limit=100&view=previous"
+
+    override suspend fun fetchLatest(game: LotteryGame, limit: Int): Result<List<DrawEntity>> = runCatching {
+        require(game == LotteryGame.SSQ) { "上海福彩官方适配器仅用于双色球" }
+        require(limit in 1..5000)
+        val connection = (URL(pageUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*")
+            setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            setRequestProperty("Referer", "https://www.swlc.net.cn/")
+        }
+        val html = try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.use { it.bufferedReader(Charsets.UTF_8).readText() }.orEmpty()
+            require(code in 200..299) { "上海福彩官方历史页 HTTP " + code + ": " + body.take(120) }
+            body
+        } finally {
+            connection.disconnect()
+        }
+        val parsed = SwlcSsqHtmlParser.parse(html, pageUrl)
+        SsqSpecialRuleResolver.resolve(parsed).asReversed().take(limit)
+            .also { require(it.isNotEmpty()) { "上海福彩官方历史页未解析到有效双色球记录" } }
+    }
+}
+
+internal object SwlcSsqHtmlParser {
+    fun parse(html: String, sourceUrl: String, importedAt: Long = System.currentTimeMillis()): List<DrawEntity> {
+        val rows = Regex("(?is)<tr\\b[^>]*>(.*?)</tr>").findAll(html).map { it.groupValues[1] }.toList()
+        val parsed = rows.mapNotNull { rowHtml ->
+            val cells = Regex("(?is)<td\\b[^>]*>(.*?)</td>").findAll(rowHtml)
+                .map { plainText(it.groupValues[1]) }.toList()
+            val issueIndex = cells.indexOfFirst { it.trim().matches(Regex("20\\d{5}")) }
+            if (issueIndex < 0) return@mapNotNull null
+            val issue = cells[issueIndex].trim()
+            val dateIndex = (issueIndex + 1 until cells.size).firstOrNull {
+                Regex("20\\d{2}-\\d{2}-\\d{2}").containsMatchIn(cells[it])
+            } ?: return@mapNotNull null
+            val date = Regex("20\\d{2}-\\d{2}-\\d{2}").find(cells[dateIndex])?.value ?: return@mapNotNull null
+            val redIndex = (dateIndex + 1 until cells.size).firstOrNull {
+                val values = twoDigitNumbers(cells[it])
+                values.size == 6 && values.all { n -> n in 1..33 } && values.distinct().size == 6
+            } ?: return@mapNotNull null
+            val front = twoDigitNumbers(cells[redIndex])
+            val blueIndex = (redIndex + 1 until cells.size).firstOrNull {
+                val values = twoDigitNumbers(cells[it])
+                values.size == 1 && values.single() in 1..16
+            } ?: return@mapNotNull null
+            val back = twoDigitNumbers(cells[blueIndex])
+            if (com.dualai.app.domain.engine.DrawValidation.validate(LotteryGame.SSQ, front, back).isNotEmpty()) {
+                return@mapNotNull null
+            }
+            val pool = cells.drop(blueIndex + 1).mapNotNull { parseMoneyFen(it) }.lastOrNull()
+            DrawEntity(
+                game = LotteryGame.SSQ.name,
+                issue = issue,
+                drawDate = date,
+                frontNumbers = front.sorted().joinToString(",") { it.toString().padStart(2, '0') },
+                backNumbers = back.sorted().joinToString(",") { it.toString().padStart(2, '0') },
+                source = "swlc.net.cn",
+                sourceUrl = sourceUrl,
+                verified = false,
+                rawPayloadHash = sha256(rowHtml),
+                importedAt = importedAt,
+                drawDateBoundaryEpochMillis = dateBoundary(date),
+                poolBalanceFen = pool
+            )
+        }
+        require(parsed.isNotEmpty()) { "上海福彩官方页面没有解析到有效开奖记录" }
+        require(parsed.map { it.issue }.distinct().size == parsed.size) { "上海福彩官方页面存在重复期号" }
+        parsed.sortedBy { it.drawDateBoundaryEpochMillis }
+    }
+
+    private fun twoDigitNumbers(value: String): List<Int> =
+        Regex("\\d{2}").findAll(value).map { it.value.toInt() }.toList()
+
+    private fun plainText(value: String): String = value
+        .replace(Regex("(?is)<script[^>]*>.*?</script>"), "")
+        .replace(Regex("(?is)<style[^>]*>.*?</style>"), "")
+        .replace(Regex("(?is)<[^>]+>"), "")
+        .replace("&nbsp;", " ").replace("&#39;", "'")
+        .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+        .trim()
+}
+
+class ShanghaiSportsLotteryDltOfficialDataSource : DrawDataSource {
+    override val sourceId: String = "shsportslottery.com"
+    private val pageUrl = "https://www.shsportslottery.com/dlt/kjgg.html"
+
+    override suspend fun fetchLatest(game: LotteryGame, limit: Int): Result<List<DrawEntity>> = runCatching {
+        require(game == LotteryGame.DLT) { "上海体彩官方适配器仅用于超级大乐透" }
+        require(limit in 1..5000)
+        val connection = (URL(pageUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*")
+            setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            setRequestProperty("Referer", "https://www.shsportslottery.com/")
+        }
+        val html = try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.use { it.bufferedReader(Charsets.UTF_8).readText() }.orEmpty()
+            require(code in 200..299) { "上海体彩官方开奖页 HTTP " + code + ": " + body.take(120) }
+            body
+        } finally {
+            connection.disconnect()
+        }
+        listOf(ShanghaiSportsLotteryDltHtmlParser.parse(html, pageUrl))
+    }
+}
+
+internal object ShanghaiSportsLotteryDltHtmlParser {
+    fun parse(html: String, sourceUrl: String, importedAt: Long = System.currentTimeMillis()): DrawEntity {
+        val text = plainText(html)
+        val issueRaw = Regex("第\\s*(\\d{5})\\s*期开奖公告").find(text)?.groupValues?.get(1)
+            ?: error("上海体彩官方页面缺少大乐透期号")
+        val dateMatch = Regex("开奖日期\\s*[:：]?\\s*(\\d{4})年(\\d{1,2})月(\\d{1,2})日").find(text)
+            ?: error("上海体彩官方页面缺少开奖日期")
+        val date = "%04d-%02d-%02d".format(
+            java.util.Locale.ROOT,
+            dateMatch.groupValues[1].toInt(),
+            dateMatch.groupValues[2].toInt(),
+            dateMatch.groupValues[3].toInt()
+        )
+        val resultRow = Regex("(?is)<tr\\b[^>]*>(.*?)</tr>").findAll(html)
+            .firstOrNull { plainText(it.groupValues[1]).contains("本期开奖号码") }?.groupValues?.get(1)
+            ?: error("上海体彩官方页面缺少本期开奖号码行")
+        val cells = Regex("(?is)<td\\b[^>]*>(.*?)</td>").findAll(resultRow)
+            .map { plainText(it.groupValues[1]) }.toList()
+        val labelIndex = cells.indexOfFirst { it.contains("本期开奖号码") }
+        val numbers = if (labelIndex >= 0) cells.drop(labelIndex + 1).flatMap { twoDigitNumbers(it) }.take(7)
+            else emptyList()
+        val fallback = if (numbers.size == 7) numbers else {
+            val afterLabel = plainText(resultRow).substringAfter("本期开奖号码", "")
+            twoDigitNumbers(afterLabel).take(7)
+        }
+        require(fallback.size == 7) { "上海体彩官方页面大乐透号码数量不是7个" }
+        val front = fallback.take(5)
+        val back = fallback.drop(5)
+        require(com.dualai.app.domain.engine.DrawValidation.validate(LotteryGame.DLT, front, back).isEmpty()) {
+            "上海体彩官方页面大乐透号码未通过范围/重复校验"
+        }
+        val poolRaw = Regex("([0-9,]+\\.\\d{2})元奖金滚入下期奖池").find(text)?.groupValues?.get(1)
+        val issue = normalizeDltIssue(issueRaw)
+        DrawEntity(
+            game = LotteryGame.DLT.name,
+            issue = issue,
+            drawDate = date,
+            frontNumbers = front.sorted().joinToString(",") { it.toString().padStart(2, '0') },
+            backNumbers = back.sorted().joinToString(",") { it.toString().padStart(2, '0') },
+            source = "shsportslottery.com",
+            sourceUrl = sourceUrl,
+            verified = false,
+            rawPayloadHash = sha256(html),
+            importedAt = importedAt,
+            drawDateBoundaryEpochMillis = dateBoundary(date),
+            poolBalanceFen = poolRaw?.let { parseMoneyFen(it) }
+        )
+    }
+
+    private fun twoDigitNumbers(value: String): List<Int> =
+        Regex("\\d{2}").findAll(value).map { it.value.toInt() }.toList()
+
+    private fun plainText(value: String): String = value
+        .replace(Regex("(?is)<script[^>]*>.*?</script>"), "")
+        .replace(Regex("(?is)<style[^>]*>.*?</style>"), "")
+        .replace(Regex("(?is)<[^>]+>"), " ")
+        .replace("&nbsp;", " ").replace("&#39;", "'")
+        .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+        .replace(Regex("\\s+"), " ").trim()
+}
+'''
+replace_required(
+    data,
+    "private const val USER_AGENT",
+    regional_classes + "\nprivate const val USER_AGENT",
+    "official regional SSQ and DLT publication fallbacks"
+)
+
+replace_required(
+    backup_data,
+    '    val ssqSources: List<DrawDataSource> = listOf(CwlSsqOfficialDataSource(), FiveHundredBackupDataSource(), LecaiHistory())',
+    '    val ssqSources: List<DrawDataSource> = listOf(CwlSsqOfficialDataSource(), SwlcSsqOfficialDataSource(), FiveHundredBackupDataSource(), LecaiHistory())',
+    "register Shanghai official SSQ fallback"
+)
+replace_required(
+    backup_data,
+    '    val dltSources: List<DrawDataSource> = listOf(SportteryDltOfficialDataSource(), FiveHundredBackupDataSource(), LecaiHistory())',
+    '    val dltSources: List<DrawDataSource> = listOf(SportteryDltOfficialDataSource(), ShanghaiSportsLotteryDltOfficialDataSource(), FiveHundredBackupDataSource(), LecaiHistory())',
+    "register Shanghai official DLT fallback"
+)
+replace_required(
+    backup_data,
+    '''        officialPrimarySourceIds = setOf("cwl.gov.cn"),
+        trustedBackupSourceIds = setOf("500.com","17500.cn"),
+        sourcePriority = mapOf("cwl.gov.cn" to 100, "500.com" to 50,"17500.cn" to 40),
+        providerGroupBySource = mapOf("cwl.gov.cn" to "china-welfare-lottery", "500.com" to "500-datachart")
+''',
+    '''        officialPrimarySourceIds = setOf("cwl.gov.cn", "swlc.net.cn"),
+        trustedBackupSourceIds = setOf("500.com","17500.cn"),
+        sourcePriority = mapOf("cwl.gov.cn" to 100, "swlc.net.cn" to 90, "500.com" to 50,"17500.cn" to 40),
+        providerGroupBySource = mapOf("cwl.gov.cn" to "china-welfare-lottery", "swlc.net.cn" to "china-welfare-lottery", "500.com" to "500-datachart")
+''',
+    "official SSQ source priority and grouping"
+)
+replace_required(
+    backup_data,
+    '''        officialPrimarySourceIds = setOf("sporttery.cn"),
+        trustedBackupSourceIds = setOf("500.com","17500.cn"),
+        sourcePriority = mapOf("sporttery.cn" to 100, "500.com" to 50,"17500.cn" to 40),
+        providerGroupBySource = mapOf("sporttery.cn" to "china-sports-lottery", "500.com" to "500-datachart")
+''',
+    '''        officialPrimarySourceIds = setOf("sporttery.cn", "shsportslottery.com"),
+        trustedBackupSourceIds = setOf("500.com","17500.cn"),
+        sourcePriority = mapOf("sporttery.cn" to 100, "shsportslottery.com" to 90, "500.com" to 50,"17500.cn" to 40),
+        providerGroupBySource = mapOf("sporttery.cn" to "china-sports-lottery", "shsportslottery.com" to "china-sports-lottery", "500.com" to "500-datachart")
+''',
+    "official DLT source priority and grouping"
+)
+
+replace_required(
+    home,
+    '''                val officialSourceId = if (game == LotteryGame.SSQ) "cwl.gov.cn" else "sporttery.cn"
+                val hasOfficialPrimary = draw.confirmedBy.split(",").any { it.trim() == officialSourceId }
+''',
+    '''                val officialSourceIds = if (game == LotteryGame.SSQ) setOf("cwl.gov.cn", "swlc.net.cn") else setOf("sporttery.cn", "shsportslottery.com")
+                val hasOfficialPrimary = draw.confirmedBy.split(",").any { it.trim() in officialSourceIds }
+''',
+    "label official regional publications accurately"
+)
+
+replace_required(
+    unit_tests,
+    'private val policy = DrawSourcePolicy(setOf("official"), setOf("backup-a", "backup-b"), mapOf("official" to 100, "backup-a" to 50, "backup-b" to 40))',
+    'private val policy = DrawSourcePolicy(setOf("official", "regional-official"), setOf("backup-a", "backup-b"), mapOf("official" to 100, "regional-official" to 90, "backup-a" to 50, "backup-b" to 40))',
+    "regional official publication policy fixture"
+)
+replace_required(
+    unit_tests,
+    '    @Test fun distinctBackupProvidersMustAgreeWithoutClaimingIndependentUpstream() {',
+    '''    @Test fun officialRegionalPublicationCanVerifyAlone() {
+        val result = DrawReconciler.reconcile(LotteryGame.SSQ, listOf(row("regional-official")), policy, now)
+        assertEquals(1, result.accepted.size)
+        assertTrue(result.accepted.single().verified)
+        assertEquals(DrawIssueStatus.OFFICIAL_PRIMARY, result.decisions.single().status)
+    }
+
+    @Test fun distinctBackupProvidersMustAgreeWithoutClaimingIndependentUpstream() {''',
+    "regional official source reconciliation test"
+)
+
+regional_test = Path("dual_source/DUAL_AI_V1.0_Android/app/src/test/java/com/dualai/app/data/RegionalOfficialDataSourceParserTest.kt")
+regional_test.parent.mkdir(parents=True, exist_ok=True)
+regional_test.write_text(r'''package com.dualai.app.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class RegionalOfficialDataSourceParserTest {
+    @Test fun swlcOfficialSsqHistoryRowParsesNumbersDateAndPool() {
+        val html = """
+            <table>
+              <tr><th>期号</th><th>开奖日期</th><th>红号</th><th>蓝号</th><th>销售</th><th>一等奖注数</th><th>一等奖金额</th><th>奖池</th></tr>
+              <tr><td>2026148</td><td>2026-12-24(四)</td><td>041319222329</td><td>13</td><td>393,009,186.00</td><td>8</td><td>7,678,942.00</td><td>1,360,152,636.00</td></tr>
+            </table>
+        """.trimIndent()
+        val rows = SwlcSsqHtmlParser.parse(html, "https://www.swlc.net.cn/lottery/ssq.html?limit=100&view=previous", 1_800_000_000_000L)
+        assertEquals(1, rows.size)
+        assertEquals("2026148", rows.single().issue)
+        assertEquals("2026-12-24", rows.single().drawDate)
+        assertEquals("04,13,19,22,23,29", rows.single().frontNumbers)
+        assertEquals("13", rows.single().backNumbers)
+        assertEquals(136_015_263_600L, rows.single().poolBalanceFen)
+    }
+
+    @Test fun shanghaiSportsLotteryDltOfficialAnnouncementParsesLatestDraw() {
+        val html = """
+            <div>第26147期开奖公告</div>
+            <div>开奖日期：2026年12月23日</div>
+            <table><tr><td>本期开奖号码：</td><td>02 17 18 23 32</td><td>05 12</td></tr></table>
+            <div>771,672,434.58元奖金滚入下期奖池。</div>
+        """.trimIndent()
+        val draw = ShanghaiSportsLotteryDltHtmlParser.parse(html, "https://www.shsportslottery.com/dlt/kjgg.html", 1_800_000_000_000L)
+        assertEquals("2026147", draw.issue)
+        assertEquals("2026-12-23", draw.drawDate)
+        assertEquals("02,17,18,23,32", draw.frontNumbers)
+        assertEquals("05,12", draw.backNumbers)
+        assertEquals(77_167_243_458L, draw.poolBalanceFen)
+    }
+}
+''', encoding="utf-8")
+
+policy_doc = Path("dual_source/DUAL_AI_V1.0_Android/docs/DATA_SOURCE_POLICY.md")
+policy_doc.write_text("""# 开奖数据来源与校验策略
+
+## 官方来源优先级
+
+- 双色球中央官方主源：中国福利彩票发行管理中心 cwl.gov.cn JSON 历史接口。
+- 双色球官方区域公告备用：上海市福利彩票发行中心 swlc.net.cn 的往期开奖页，当前页面提供最近100期公告。它是官方区域发布，不是独立摇奖来源。
+- 大乐透中央官方主源：中国体育彩票 sporttery.cn 历史接口。
+- 大乐透官方区域公告备用：上海市体育彩票管理中心 shsportslottery.com 的最新开奖公告页。当前适配器核验最新一期；它是官方区域发布，不是独立摇奖来源。
+- 官方区域发布与中央官方源归入同一官方机构组，不会被误算成两个独立上游。
+
+## 第三方交叉核对
+
+- 500.com 与 17500.cn 作为非官方第三方来源。
+- 两个不同网站运营方对同一期、同一组号码一致时，记录标记为“不同运营方交叉核对”；目前没有证据证明两者的原始数据上游完全独立，因此界面必须明确显示“上游独立性未验证”。
+- 单一第三方来源不能核验开奖记录；第三方来源冲突时整期隔离，不以多数票覆盖。
+- 不把推荐号码、论坛、付费预测、缓存镜像当作开奖结果来源。
+
+## 校验与数据安全
+
+1. 每条记录保留 sourceId、sourceUrl、抓取时间、原始响应 SHA-256、期号、开奖日期和号码。
+2. 校验彩种、期号、日期、号码个数/范围/重复号码及开奖时间边界。
+3. 官方来源单独通过字段校验后可核验；第三方来源须达到不同运营方一致的交叉核对条件。
+4. 同一期不同来源日期或号码冲突时暂停写入、隔离整期并等待官方公告核对。
+5. 已核验本地数据在网络失败时保留；显示数据范围、最后更新时间和来源状态。
+6. CSV 导入始终标记为未核验，不进入模型、回测或开奖前预测锁定。
+7. 2026 双色球福运规则状态依据上一期开奖后的奖池余额推导；奖池缺失或状态无法确认时保留 null，不猜测。
+8. 日期来源只提供开奖日时，使用中国时区当日23:59:59作为保守边界，避免同日数据泄漏到开奖前回测。
+
+## 仍未完成
+
+- 官方区域公告是官方结果发布的备用路径，不代表独立开奖机制。
+- 500.com 与 17500.cn 的上游独立性、使用条款和长期稳定性仍需继续核验；不能宣称已经完成第二个独立上游。
+- 需在 Redmi K80 等真机上持续验证实际网络环境、反爬限制、缓存恢复和页面结构变化。
+- 适配器存在不等于接口长期稳定；请求失败时保留本地数据，不以模拟数据补洞。
+""", encoding="utf-8")
+
+print("Regional official source fallbacks added: Shanghai Welfare Lottery Center SSQ history and Shanghai Sports Lottery DLT latest official announcement; third-party upstream independence remains explicitly unproven.")
 print("Lottery source patch applied: 17500 feeds, CWL session/API headers, Sporttery mobile headers, explicit HTTP diagnostics, truthful source status, and online quorum checks, and offline-safe background synchronization.")
