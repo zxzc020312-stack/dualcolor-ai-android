@@ -1,5 +1,7 @@
 from pathlib import Path
 
+# Keep DLT zone-pool sizing tied to the requested ticket count; do not silently relax user constraints.
+
 project = Path("dual_source/DUAL_AI_V1.0_Android")
 main = project / "app/src/main/java/com/dualai/app"
 test = project / "app/src/test/java/com/dualai/app/domain/engine/SevenZoneStrategyTest.kt"
