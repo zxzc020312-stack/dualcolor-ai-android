@@ -53,8 +53,11 @@ new_restore = '''        // Activity recreation may legitimately restore the app
         ui.activityRule.scenario.recreate()
         awaitText("首页")
         ui.onNodeWithText("选号").performClick()
+        awaitText("正式选号")
         awaitText("自定义生成")
-        ui.onNodeWithText("自定义生成").performClick()
+        // The label also appears in a non-clickable explanation node on this screen.
+        // Match the actionable node explicitly to avoid Compose semantics ambiguity.
+        ui.onNode(hasText("自定义生成") and hasClickAction()).performClick()
         awaitEnabledText("生成方案")'''
 if old_restore in source:
     source = source.replace(old_restore, new_restore, 1)
