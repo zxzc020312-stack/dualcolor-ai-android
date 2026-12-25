@@ -15,6 +15,7 @@ on:
       - "scripts/patch_android_test_compat.py"
       - "scripts/patch_android17_camera_fallback.py"
       - "scripts/patch_historical_backtest_and_api15_camera.py"
+      - "scripts/patch_historical_feed_parser_resilience.py"
       - "scripts/export_source_audit.py"
   workflow_dispatch:
 
@@ -101,6 +102,9 @@ jobs:
 
       - name: Add strict historical backtest and Android 15 camera test
         run: python3 scripts/patch_historical_backtest_and_api15_camera.py
+
+      - name: Harden historical feed parsing and add diagnostics
+        run: python3 scripts/patch_historical_feed_parser_resilience.py
 
       - name: Package complete patched Android source
         run: |
