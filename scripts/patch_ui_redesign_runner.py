@@ -118,20 +118,26 @@ if hubs.exists():
 
 
 # Make the first-prize mathematics explicit beside the portfolio coverage panel.
-common = ui / "Common.kt"
-if common.exists():
-    source = common.read_text(encoding="utf-8")
+java_src = app / "src/main/java"
+if java_src.exists():
     disclosure = 'Text("一等奖覆盖只取决于去重后的有效注数；同注数的不同号码组合，一等奖理论概率相同。联合覆盖优化主要改善二等奖覆盖，不会让某组号码更容易开出。",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)'
-    if disclosure not in source:
+    found = False
+    for candidate in java_src.rglob("*.kt"):
+        source = candidate.read_text(encoding="utf-8")
+        if disclosure in source:
+            found = True
+            break
         lines = source.splitlines()
         index = next((i for i, line in enumerate(lines) if "Text(top.detail" in line), None)
-        if index is None:
-            raise SystemExit("Could not find TopResults detail line for first-prize disclosure.")
-        indent = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
-        lines.insert(index + 1, indent + disclosure)
-        common.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
+        if index is not None:
+            indent = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
+            lines.insert(index + 1, indent + disclosure)
+            candidate.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            found = True
+            break
+    if not found:
+        raise SystemExit("Could not locate TopResults detail line for first-prize disclosure.")
+    
 # Label the actual optimization objective precisely: fixed ticket count keeps
 # first-prize coverage constant; the optimizer's incremental gain is second-prize union.
 builder = ui / "BuilderScreen.kt"
