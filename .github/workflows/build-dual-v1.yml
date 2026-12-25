@@ -95,13 +95,50 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           "$APKSIGNER" verify --print-certs dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/app-debug.apk
 
+      - name: Build standalone release and Android checks
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        run: |
+          gradle :app:assembleRelease :app:assembleDebugAndroidTest --stacktrace
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" app/build/outputs/apk/release/
+          java -jar app/build/outputs/apk/release/apksigner.jar version
       - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:
           name: dual-ai-v1.0-alpha03-debug-apk
           path: |
+            dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/*
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
             dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
           if-no-files-found: error
           retention-days: 14
 
+
+      - name: Exercise device features on Android emulator
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        shell: bash
+        run: |
+          set -eu
+          if [ -e /dev/kvm ]; then sudo setfacl -m u:"$(id -un)":rw /dev/kvm; fi
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager "emulator" "system-images;android-35;default;x86_64"
+          echo no | avdmanager create avd -n DualCheck -k "system-images;android-35;default;x86_64" --device pixel_6
+          emulator -avd DualCheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated > /tmp/dual-avd.log 2>&1 &
+          trap 'tail -25 /tmp/dual-avd.log; adb logcat -b crash -d | tail -60; adb emu kill || true' EXIT
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          gradle :app:connectedDebugAndroidTest
+          java -jar app/build/outputs/apk/release/apksigner.jar sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --out /tmp/smoke.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          adb install /tmp/smoke.apk
+          adb shell am start -W -n com.dualai.app/.MainActivity
+          sleep 12
+          adb shell uiautomator dump /sdcard/screen.xml
+          adb shell cat /sdcard/screen.xml | grep -q '选号'
+          adb shell am force-stop com.dualai.app
+          adb shell am start -W -n com.dualai.app/.MainActivity
+          sleep 8
+          adb shell uiautomator dump /sdcard/screen.xml
+          adb shell cat /sdcard/screen.xml | grep -q '选号'
