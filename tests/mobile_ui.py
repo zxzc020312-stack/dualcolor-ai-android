@@ -8,13 +8,13 @@ with sync_playwright() as runtime:
  page.on('dialog',lambda d:d.accept())
  page.set_default_timeout(15000)
  page.goto((Path(__file__).resolve().parents[1]/'app/src/main/assets/index.html').as_uri())
+ click=page.click
  assert page.locator('body').evaluate("el => el.classList.contains('theme-dark')")
  assert page.locator('#themeToggle').is_visible()
  click('#themeToggle')
  assert page.locator('body').evaluate("el => el.classList.contains('theme-light')")
  click('#themeToggle')
  assert page.locator('body').evaluate("el => el.classList.contains('theme-dark')")
- click=page.click
  for game,issue,total in [('dlt','26124','21,425,712'),('ssq','2026124','17,721,088')]:
   click('[data-game='+game+']')
   click('[data-view=pick]')
