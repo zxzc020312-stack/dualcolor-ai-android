@@ -72,6 +72,12 @@ jobs:
           test -f "dual_source/DUAL_AI_V1.0_Android/settings.gradle.kts"
           test -f "dual_source/DUAL_AI_V1.0_Android/app/build.gradle.kts"
 
+      - name: Package complete patched Android source
+        run: |
+          cp BUILD_DUAL_V1.md dual_source/DUAL_AI_V1.0_Android/BUILD_DUAL_V1.md
+          cd dual_source
+          zip -qr ../DUAL_AI_V1.1.0_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
+
       - name: Inspect V1.0 feature implementation
         run: python3 scripts/inspect_v1_features.py
 
@@ -139,6 +145,7 @@ jobs:
             dual_source/DUAL_AI_V1.0_Android/replay/*.jar
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/*
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
+            DUAL_AI_V1.1.0_Android_Source.zip
             dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
           if-no-files-found: error
           retention-days: 14
@@ -151,10 +158,10 @@ jobs:
           set -eu
           if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          sdkmanager "emulator" "system-images;android-37;google_apis;x86_64"
+          sdkmanager "emulator" "system-images;android-37.0;google_apis;x86_64"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd -n DualCheck -k "system-images;android-37;google_apis;x86_64" --device pixel_6
+          echo no | avdmanager create avd -n DualCheck -k "system-images;android-37.0;google_apis;x86_64" --device pixel_6
           avdmanager list avd
           INI="$(find "$HOME" /tmp -name "DualCheck.ini" -type f -print -quit 2>/dev/null || true)"
           if [ -n "$INI" ]; then export ANDROID_AVD_HOME="$(dirname "$INI")"; fi
@@ -183,3 +190,14 @@ jobs:
           sleep 8
           adb shell pidof com.dualai.app >/dev/null
           if adb logcat -d -s AndroidRuntime | grep -q 'FATAL EXCEPTION'; then exit 1; fi
+
+      - name: Upload Android 17 instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dual-ai-v1.1.0-android17-test-results
+          path: |
+            dual_source/DUAL_AI_V1.0_Android/app/build/outputs/androidTest-results/**
+            dual_source/DUAL_AI_V1.0_Android/app/build/reports/androidTests/**
+          if-no-files-found: warn
+          retention-days: 14
