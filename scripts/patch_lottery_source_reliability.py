@@ -624,4 +624,42 @@ policy_doc.write_text("""# 开奖数据来源与校验策略
 """, encoding="utf-8")
 
 print("Regional official source fallbacks added: Shanghai Welfare Lottery Center SSQ history and Shanghai Sports Lottery DLT latest official announcement; third-party upstream independence remains explicitly unproven.")
+
+gradle = Path("dual_source/DUAL_AI_V1.0_Android/app/build.gradle.kts")
+replace_required(
+    gradle,
+    '        versionCode = 11\n        versionName = "1.1.0"',
+    '        versionCode = 12\n        versionName = "1.1.1"',
+    "bump app version for official regional source fallbacks"
+)
+
+release_blockers = Path("dual_source/DUAL_AI_V1.0_Android/docs/RELEASE_BLOCKERS.md")
+release_blockers.write_text("""# DUAL AI V1.1.1 正式发布前剩余阻塞项
+
+## 已经通过 CI 的项目（需在本次提交重新验收）
+- Android Gradle 完整构建和 APK 产出。
+- JVM 单元测试、Android 17 模拟器和 Android 15 CameraX 专项。
+- AI 前置门槛、正式组合生成、开奖证据变化后旧方案失效、备份恢复后清除旧授权。
+- 离线 OCR 流程、加密备份/恢复、历史回测和网络来源信任自动化测试。
+- APK 测试签名校验、16 KB APK ZIP 对齐、源码 SHA-256 清单校验。
+- 新增上海福彩官方双色球往期开奖页和上海体彩官方大乐透最新开奖公告作为区域官方发布回退源；与中央官方源归入同一官方机构组，不冒充独立摇奖来源。
+
+## 正式发布仍阻塞
+1. 实体设备验收：尚未在 Redmi K80 等真机验证安装、冷启动、相机、OCR、联网、低内存和升级。
+2. 数据源可靠性：单次测试窗口中中央官方主源出现 HTTP 403 / 567；新增区域官方发布回退源仍需在真机网络环境持续验证。
+3. 备用源独立性：500.com 与 17500.cn 可访问，但尚未证明两者拥有真正独立的上游开奖数据链；域名不同不等于来源独立。
+4. 统计证据不足：当前初步回测只有有限训练历史和20个目标期；A-H 与 R 的结果没有证明模型优于随机。需扩大滚动窗口并持续做开奖前锁定评估。
+5. Android 6 / 32位 / 低内存：需在真实设备或可信模拟器矩阵中完成性能、ABI、后台限制和数据库迁移测试。
+6. OCR 真机准确率：模拟器验证不代表真实彩票照片识别率；需在多种票面、光照、角度和低端设备上测量，且保留人工确认。
+7. 数据安全：完成数据库静态加密、密钥管理、备份损坏/错误密码/迁移和隐私权限审查。
+8. 生产签名：当前 APK 使用测试/debug 证书，不是正式生产签名。正式发布必须使用由应用所有者保管的私有 keystore，并验证升级签名一致性。
+9. 隐私与分发：完成隐私政策、相机权限说明、数据处理说明及应用商店合规审查。
+
+## 不得宣称的事项
+- 不得宣称模型能够预知开奖号码或保证一等奖。
+- 不得把结构分、冷热号、模型共识或回测命中率称为理论中奖概率。
+- 不得把20个目标期的初步回测包装成长期优势证明。
+- 不得把模拟器测试称为 Redmi K80 真机验收。
+""", encoding="utf-8")
+
 print("Lottery source patch applied: 17500 feeds, CWL session/API headers, Sporttery mobile headers, explicit HTTP diagnostics, truthful source status, and online quorum checks, and offline-safe background synchronization.")
