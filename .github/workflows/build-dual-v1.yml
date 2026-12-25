@@ -26,6 +26,7 @@ on:
       - "scripts/patch_first_prize_primary.py"
       - "scripts/patch_integrated_first_prize_test.py"
       - "scripts/export_source_audit.py"
+      - ".github/workflows/build-dual-v1.yml"
   workflow_dispatch:
 
 permissions:
