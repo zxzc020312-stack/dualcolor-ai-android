@@ -6,6 +6,16 @@ project = Path("dual_source/DUAL_AI_V1.0_Android")
 if not (project / "app/build.gradle.kts").is_file():
     raise SystemExit("DUAL V1.0 project not found")
 
+gradle_text = (project / "app/build.gradle.kts").read_text(encoding="utf-8")
+manifest_text = (project / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+required_icon = project / "app/src/main/res/drawable/ic_dual_logo.xml"
+if 'versionName = "1.1.2"' not in gradle_text or "versionCode = 13" not in gradle_text:
+    raise SystemExit("V1.1.2 package metadata verification failed")
+if "minSdk = 23" not in gradle_text:
+    raise SystemExit("Minimum Android 6.0 compatibility verification failed")
+if '@drawable/ic_dual_logo' in manifest_text and not required_icon.is_file():
+    raise SystemExit("Launcher icon referenced by AndroidManifest.xml is missing")
+
 output = Path("dual_source/dual-ai-source-audit.zip")
 output.parent.mkdir(parents=True, exist_ok=True)
 roots = [
