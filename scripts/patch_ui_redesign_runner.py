@@ -121,10 +121,12 @@ if hubs.exists():
 common = ui / "Common.kt"
 if common.exists():
     source = common.read_text(encoding="utf-8")
-    anchor = '    Text(top.detail,style=MaterialTheme.typography.bodyMedium)'
-    disclosure = '    Text("一等奖覆盖只取决于去重后的有效注数；同注数的不同号码组合，一等奖理论概率相同。联合覆盖优化主要改善二等奖覆盖，不会让某组号码更容易开出。",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)'
+    disclosure = 'Text("一等奖覆盖只取决于去重后的有效注数；同注数的不同号码组合，一等奖理论概率相同。联合覆盖优化主要改善二等奖覆盖，不会让某组号码更容易开出。",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)'
     if disclosure not in source:
-        if anchor not in source:
-            raise SystemExit("Could not find TopResults detail anchor for first-prize disclosure.")
-        source = source.replace(anchor, anchor + "\n" + disclosure, 1)
-        common.write_text(source, encoding="utf-8")
+        lines = source.splitlines()
+        index = next((i for i, line in enumerate(lines) if "Text(top.detail" in line), None)
+        if index is None:
+            raise SystemExit("Could not find TopResults detail line for first-prize disclosure.")
+        indent = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
+        lines.insert(index + 1, indent + disclosure)
+        common.write_text("\n".join(lines) + "\n", encoding="utf-8")
