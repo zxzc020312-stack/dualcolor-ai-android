@@ -662,8 +662,8 @@ fun DataHubScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (LotteryG
 # Give Alpha03 a side-by-side application ID so it never overwrites the installed Alpha02 test app.
 gradle = root.parent.parent / "build.gradle.kts"
 replace_once(gradle, 'applicationIdSuffix = ".debug"', 'applicationIdSuffix = ".debug.alpha03"', "Alpha03 application ID suffix")
-replace_once(gradle, 'versionCode = 2', 'versionCode = 4', "Alpha03 version code")
-replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha04"', "Alpha03 version name")
+replace_once(gradle, 'versionCode = 2', 'versionCode = 5', "Alpha03 version code")
+replace_once(gradle, 'versionName = "1.0.0-alpha02"', 'versionName = "1.0.0-alpha05"', "Alpha03 version name")
 replace_once(
     gradle,
     '    buildTypes {\n        debug {\n',
@@ -680,7 +680,7 @@ replace_once(
     '            signingConfig = signingConfigs.getByName("debug")\n',
     "explicit stable debug signing config"
 )
-replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha04"', "Alpha03 launcher label")
+replace_once(manifest, 'android:label="DUAL AI"', 'android:label="DUAL AI Alpha05"', "Alpha03 launcher label")
 
 print("Applied DUAL V1.0 feature restoration: latest draw numbers, system camera, hot/cold analysis, custom manual picker, and compact navigation.")
 
@@ -759,3 +759,99 @@ class PreferenceExpiryTest {
     }
 }
 """, encoding="utf-8")
+
+# Alpha05: remember the last verified issue and preserve elapsed draws on upgrade.
+local = pkg / "data/local"
+replace_once(local / "Entities.kt", "val durationDraws: Int? = null", """val durationDraws: Int? = null,
+    val anchorIssue: Int? = null,
+    @ColumnInfo(defaultValue = "0") val elapsedAtAnchor: Int = 0""", "issue anchor")
+db = local / "DualDatabase.kt"
+replace_once(db, "version = 3,", "version = 4,", "Room v4")
+replace_once(db, "    companion object {", """    companion object {
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE number_preferences ADD COLUMN anchorIssue INTEGER")
+                db.execSQL("ALTER TABLE number_preferences ADD COLUMN elapsedAtAnchor INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE number_preferences SET anchorIssue = (SELECT MAX(CAST(issue AS INTEGER)) FROM draws WHERE draws.game = number_preferences.game AND verified = 1 AND TRIM(confirmedBy) <> ''), elapsedAtAnchor = MIN(durationDraws, MAX(0, (SELECT COUNT(*) FROM draws WHERE draws.game = number_preferences.game AND verified = 1 AND TRIM(confirmedBy) <> '') - createdAtDrawCount)) WHERE durationDraws IS NOT NULL")
+            }
+        }
+""", "preference migration")
+replace_once(pkg / "DualApplication.kt","DualDatabase.MIGRATION_2_3).build()", "DualDatabase.MIGRATION_2_3, DualDatabase.MIGRATION_3_4).build()", "register migration")
+replace_once(policy, "object NumberPreferencePolicy {", """object NumberPreferencePolicy {
+    fun verifiedIssues(game: LotteryGame, draws: List<com.dualai.app.data.local.DrawEntity>): Set<Int> =
+        draws.asSequence().filter { it.game == game.name && it.verified && it.confirmedBy.isNotBlank() }
+            .mapNotNull { it.issue.toIntOrNull() }.filter { it in 2000000..2099999 }.toSet()
+
+    fun remaining(row: NumberPreferenceEntity, issues: Set<Int>): Int? {
+        val duration = row.durationDraws ?: return null
+        val start = row.anchorIssue ?: return remaining(row, issues.size)
+        return (duration - row.elapsedAtAnchor - issues.count { it > start }).coerceAtLeast(0)
+    }
+
+    fun upgrade(row: NumberPreferenceEntity, issues: Set<Int>): NumberPreferenceEntity {
+        val duration = row.durationDraws ?: return row
+        if (row.anchorIssue != null) return row
+        return row.copy(anchorIssue = issues.maxOrNull(),
+            elapsedAtAnchor = (issues.size - row.createdAtDrawCount).coerceIn(0, duration))
+    }
+""", "issue policy")
+replace_once(policy,"currentVerifiedDrawCount: Int): NumberPreferenceState {","currentVerifiedDrawCount: Int, verifiedIssues: Set<Int>? = null): NumberPreferenceState {","issue evaluation")
+replace_once(policy,"remaining(row, currentVerifiedDrawCount) != 0", "(if (verifiedIssues == null) remaining(row, currentVerifiedDrawCount) else remaining(row, verifiedIssues)) != 0","use issue numbers")
+for page in [selection, screens / "CustomSelectionScreen.kt"]:
+    replace_once(page,"val preferenceState = remember(game, savedPreferences, verifiedDraws.size) {","""val verifiedIssues = remember(game, verifiedDraws) { NumberPreferencePolicy.verifiedIssues(game, verifiedDraws) }
+    val preferenceState = remember(game, savedPreferences, verifiedIssues) {""","refresh issues")
+    replace_once(page,"NumberPreferencePolicy.evaluate(game, savedPreferences, verifiedDraws.size)", "NumberPreferencePolicy.evaluate(game, savedPreferences, verifiedIssues.size, verifiedIssues)", "active constraints")
+replace_once(selection, "NumberPreferencePolicy.remaining(row, verifiedDraws.size)", "NumberPreferencePolicy.remaining(row, verifiedIssues)", "display remaining")
+replace_once(selection,"按本地已核验开奖总数的增量计期，补录往期也会计入。","只计算保存后高于起始期号的已核验开奖。补录起始期及更早的开奖不会扣减。","explain counting")
+replace_once(selection, "database.numberPreferenceDao().insertAll(rows)", """database.numberPreferenceDao().insertAll(rows.map { row ->
+                                    row.copy(anchorIssue = if (row.durationDraws == null) null else requireNotNull(verifiedIssues.maxOrNull()) { "缺少有效的已核验期号" })
+                                })""", "save anchor")
+backup = local / "BackupRepository.kt"
+replace_once(backup, "private const val BACKUP_SCHEMA_VERSION = 2", "private const val BACKUP_SCHEMA_VERSION = 3", "backup v3")
+replace_once(backup, '.putNullable("durationDraws", durationDraws)', """.putNullable("durationDraws", durationDraws)
+        .putNullable("anchorIssue", anchorIssue).put("elapsedAtAnchor", elapsedAtAnchor)""","export anchors")
+replace_once(backup, "createdAtDrawCount = createdAtDrawCount, durationDraws = duration)", """createdAtDrawCount = createdAtDrawCount, durationDraws = duration,
+            anchorIssue = json.longOrNull("anchorIssue")?.let {
+                require(it in 2000000L..2099999L) { "起始期号无效" }
+                it.toInt()
+            }, elapsedAtAnchor = (json.longOrNull("elapsedAtAnchor") ?: 0L).also {
+                require(it in 0L..(duration ?: 0).toLong()) { "已用期数无效" }
+            }.toInt())""", "read anchors")
+replace_once(backup, 'val preferenceRows = parseArray(root, "numberPreferences", 1_000, ::parseNumberPreference)', """val issueSets = LotteryGame.values().associateWith { game ->
+                com.dualai.app.domain.engine.NumberPreferencePolicy.verifiedIssues(game, drawRows)
+            }
+            val preferenceRows = parseArray(root, "numberPreferences", 1_000, ::parseNumberPreference).map { row ->
+                com.dualai.app.domain.engine.NumberPreferencePolicy.upgrade(row, issueSets.getValue(LotteryGame.valueOf(row.game)))
+            }""", "old backups")
+replace_once(backup, "val preferenceIds = if (preferenceRows.isEmpty())", """val combinedPreferences = (database.numberPreferenceDao().exportAll() + preferenceRows)
+                    .distinctBy { Triple(it.game, it.side, it.number) to it.kind }
+                combinedPreferences.groupBy { it.game }.forEach { (name, group) ->
+                    require(group.distinctBy { it.side to it.number }.size == group.size) { "备份与本地固号、弃号冲突，请先核对号码设置" }
+                    val game = LotteryGame.valueOf(name)
+                    val issues = com.dualai.app.domain.engine.NumberPreferencePolicy.verifiedIssues(game, database.drawDao().latest(name, Int.MAX_VALUE))
+                    com.dualai.app.domain.engine.NumberPreferencePolicy.evaluate(game, group, issues.size, issues)
+                }
+                val preferenceIds = if (preferenceRows.isEmpty())""", "validate merged preferences inside transaction")
+replace_once(test,"class PreferenceExpiryTest {","""class PreferenceExpiryTest {
+    @Test fun ignoresBackfillAndCountsNewYear() {
+        val saved = row.copy(anchorIssue=2026150)
+        assertEquals(3, NumberPreferencePolicy.remaining(saved, setOf(2026001,2026150)))
+        assertEquals(2, NumberPreferencePolicy.remaining(saved, setOf(2026001,2026150,2027001)))
+    }
+    @Test fun preservesOldRemaining() {
+        val old = (2026001..2026022).toSet()
+        val saved = NumberPreferencePolicy.upgrade(row, old)
+        assertEquals(1, NumberPreferencePolicy.remaining(saved, old + 2025001))
+        assertTrue(NumberPreferencePolicy.evaluate(LotteryGame.SSQ, listOf(saved), 23, old + 2026023).active.isEmpty())
+    }
+    @Test fun oldExpiredStaysExpired() {
+        val old = (2026001..2026030).toSet()
+        assertEquals(0, NumberPreferencePolicy.remaining(NumberPreferencePolicy.upgrade(row,old), old))
+    }
+    @Test fun countsOnlyDistinctConfirmedSameGame() {
+        val draw = com.dualai.app.data.local.DrawEntity(game="SSQ",issue="2026001",drawDate="2026-01-01",
+            frontNumbers="",backNumbers="",source="a",sourceUrl=null,verified=true,rawPayloadHash="",confirmedBy="a,b")
+        val draws = listOf(draw,draw,draw.copy(game="DLT",issue="2026002"),draw.copy(verified=false,issue="2026003"),draw.copy(confirmedBy="",issue="2026004"))
+        assertEquals(setOf(2026001), NumberPreferencePolicy.verifiedIssues(LotteryGame.SSQ, draws))
+    }
+""","backfill tests")
