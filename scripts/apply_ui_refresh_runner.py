@@ -4,3 +4,6 @@ from pathlib import Path
 
 payload = b64decode(Path("scripts/apply_ui_refresh.py.gz.b64").read_text(encoding="ascii"))
 exec(compile(decompress(payload), "scripts/apply_ui_refresh_payload.py", "exec"), {"__name__": "__main__"})
+
+patch = Path("scripts/patch_formal_model_integration.py").read_text(encoding="utf-8")
+exec(compile(patch, "scripts/patch_formal_model_integration.py", "exec"), {"__name__": "__main__"})
