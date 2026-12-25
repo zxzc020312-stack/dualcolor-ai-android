@@ -265,6 +265,10 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           timeout 240 gradle :app:connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 5000 {} \; ; exit 1; }
+          # Preserve API 37 results before the API 35 camera run overwrites Gradle's default report directory.
+          mkdir -p app/build/outputs/android17-test-results app/build/reports/android17-tests
+          cp -a app/build/outputs/androidTest-results/. app/build/outputs/android17-test-results/
+          if [ -d app/build/reports/androidTests ]; then cp -a app/build/reports/androidTests/. app/build/reports/android17-tests/; fi
           adb logcat -d -s DualSource:I | tail -12
           java -jar app/build/outputs/apk/release/apksigner.jar sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --out /tmp/smoke.apk app/build/outputs/apk/release/app-release-unsigned.apk
           adb install /tmp/smoke.apk
@@ -295,12 +299,14 @@ jobs:
           timeout 180 gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.dualai.app.DeviceTest#cameraCaptureOnAndroid15Emulator || { find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 5000 {} \; ; exit 1; }
           stop_emulator "$pid2"
 
-      - name: Upload Android 17 instrumentation reports
+      - name: Upload Android 17 and Android 15 instrumentation reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dual-ai-v1.1.0-android17-test-results
           path: |
+            dual_source/DUAL_AI_V1.0_Android/app/build/outputs/android17-test-results/**
+            dual_source/DUAL_AI_V1.0_Android/app/build/reports/android17-tests/**
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/androidTest-results/**
             dual_source/DUAL_AI_V1.0_Android/app/build/reports/androidTests/**
           if-no-files-found: warn
