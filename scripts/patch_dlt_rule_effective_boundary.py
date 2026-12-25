@@ -22,20 +22,41 @@ edit("app/src/main/java/com/dualai/app/domain/rules/OfficialRules.kt", [
 '''),
     ('note = "七个奖级按前区、后区命中数判定；奖金金额受奖池及规则条款影响。"',
      'note = "第26014期（2026-02-02开奖）起执行七个奖级规则；奖金金额受奖池及规则条款影响。"')
+])
 
 edit("app/src/main/java/com/dualai/app/domain/engine/TicketPrizeChecker.kt", [
     ('import com.dualai.app.domain.rules.AwardTier\n', 'import com.dualai.app.domain.rules.AwardTier\nimport com.dualai.app.domain.rules.OfficialRules\n'),
     ('    private const val DLT_NEW_RULE_DATE = "2026-01-31"\n', ''),
-    ('LotteryGame.DLT -> checkDlt(frontHits, backHits, draw.drawDate)', 'LotteryGame.DLT -> checkDlt(frontHits, backHits, draw.issue, draw.drawDate)'),
+    ('LotteryGame.DLT -> checkDlt(frontHits, backHits, draw.drawDate)',
+     'LotteryGame.DLT -> checkDlt(frontHits, backHits, draw.issue, draw.drawDate)'),
     ('private fun checkDlt(frontHits: Int, backHits: Int, drawDate: String): TicketPrizeCheck {\n        if (drawDate < DLT_NEW_RULE_DATE) {',
-     'private fun checkDlt(frontHits: Int, backHits: Int, issue: String, drawDate: String): TicketPrizeCheck {\n        if (!OfficialRules.isDlt2026Draw(issue, drawDate)) {'),
-    ('"该期属于2026-01-31之前的大乐透旧规则，当前自动核对暂不判奖，避免误判。"',
-     '"该期未同时达到第26014期及2026-02-02开奖日期的新规边界，暂不自动判奖，避免误判。"')
+     'private fun checkDlt(frontHits: Int, backHits: Int, issue: String, drawDate: String): TicketPrizeCheck {\n        if (!OfficialRules.isDlt2026Draw(issue, drawDate)) {')
+])
+
+edit("app/src/main/java/com/dualai/app/domain/engine/TicketPrizeChecker.kt", [
+    ('''if (!OfficialRules.isDlt2026Draw(issue, drawDate)) {
+            return TicketPrizeCheck(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, null, frontHits, backHits, "该期未同时达到第26014期及2026-02-02开奖日期的新规边界，暂不自动判奖，避免误判。")
+        }''',
+     '''if (!OfficialRules.isDlt2026Draw(issue, drawDate)) {
+            val legacyTopTier = when {
+                frontHits == 5 && backHits == 2 -> AwardTier.FIRST
+                frontHits == 5 && backHits == 1 -> AwardTier.SECOND
+                else -> null
+            }
+            return if (legacyTopTier != null) {
+                TicketPrizeCheck(TicketPrizeStatus.AWARDED, legacyTopTier, frontHits, backHits,
+                    "旧规则期的一、二等奖命中条件与现行规则一致。")
+            } else {
+                TicketPrizeCheck(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, null, frontHits, backHits,
+                    "该期属于第26014期之前的大乐透旧规则；当前仅自动核对一、二等奖，其他奖级暂不判定。")
+            }
+        }''')
 ])
 
 edit("app/src/main/java/com/dualai/app/domain/engine/RollingBacktestEngine.kt", [
     ('import com.dualai.app.domain.model.LotteryGame\n', 'import com.dualai.app.domain.model.LotteryGame\nimport com.dualai.app.domain.rules.OfficialRules\n'),
-    ('LotteryGame.DLT -> draw.drawDate >= "2026-01-31"', 'LotteryGame.DLT -> OfficialRules.isDlt2026Draw(draw.issue, draw.drawDate)')
+    ('LotteryGame.DLT -> draw.drawDate >= "2026-01-31"',
+     'LotteryGame.DLT -> OfficialRules.isDlt2026Draw(draw.issue, draw.drawDate)')
 ])
 
 edit("app/src/test/java/com/dualai/app/domain/engine/TicketPrizeCheckerTest.kt", [
@@ -50,9 +71,15 @@ anchor = '''        assertEquals(AwardTier.FIRST, first.tier)
         assertEquals(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, legacy.status)
 '''
 addition = '''        assertEquals(AwardTier.FIRST, first.tier)
-        assertEquals(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, legacy.status)
-        val issueTooEarly = TicketPrizeChecker.check(ticket, draw(LotteryGame.DLT, "2026013", "2026-02-02", listOf(1,2,3,4,5), listOf(6,7)))
-        val dateTooEarly = TicketPrizeChecker.check(ticket, draw(LotteryGame.DLT, "2026014", "2026-01-31", listOf(1,2,3,4,5), listOf(6,7)))
+        assertEquals(TicketPrizeStatus.AWARDED, legacy.status)
+        assertEquals(AwardTier.FIRST, legacy.tier)
+        val legacySecond = TicketPrizeChecker.check(ticket, draw(LotteryGame.DLT, "2026013", "2026-01-31", listOf(1,2,3,4,5), listOf(6,8)))
+        val legacyLower = TicketPrizeChecker.check(ticket, draw(LotteryGame.DLT, "2026013", "2026-01-31", listOf(1,2,3,4,5), listOf(8,9)))
+        assertEquals(TicketPrizeStatus.AWARDED, legacySecond.status)
+        assertEquals(AwardTier.SECOND, legacySecond.tier)
+        assertEquals(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, legacyLower.status)
+        val issueTooEarly = TicketPrizeChecker.check(ticket, draw(LotteryGame.DLT, "2026013", "2026-02-02", listOf(1,2,3,4,5), listOf(8,9)))
+        val dateTooEarly = TicketPrizeChecker.check(ticket, draw(LotteryGame.DLT, "2026014", "2026-01-31", listOf(1,2,3,4,5), listOf(8,9)))
         assertEquals(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, issueTooEarly.status)
         assertEquals(TicketPrizeStatus.LEGACY_RULE_UNSUPPORTED, dateTooEarly.status)
 '''
