@@ -160,24 +160,4 @@ replace_required(
     "network reconciliation must be non-empty"
 )
 
-worker = root / "data/DrawSyncWorker.kt"
-replace_required(
-    worker,
-    '''        val primaryReachable = results.allIndexed { index, report ->
-            val policy = if (LotteryGame.entries[index] == LotteryGame.SSQ) DefaultDrawSourceRegistry.ssqPolicy else DefaultDrawSourceRegistry.dltPolicy
-            report.sourceHealth.any { it.sourceId in policy.officialPrimarySourceIds && it.reachable }
-        }
-        val hasAcceptedData = results.all { it.reconciliation.accepted.isNotEmpty() }
-        if (primaryReachable && hasAcceptedData) Result.success() else Result.retry()
-    }.getOrElse { Result.retry() }
-
-    private inline fun <T> List<T>.allIndexed(predicate: (Int, T) -> Boolean): Boolean = indices.all { predicate(it, this[it]) }
-''',
-    '''        val hasAcceptedData = results.all { it.reconciliation.accepted.isNotEmpty() }
-        if (hasAcceptedData) Result.success() else Result.retry()
-    }.getOrElse { Result.retry() }
-''',
-    "background sync accepts reconciled backup data"
-)
-
 print("Lottery source patch applied: 17500 feeds, CWL session/API headers, Sporttery mobile headers, explicit HTTP diagnostics, truthful source status, and online quorum checks, and offline-safe background synchronization.")
