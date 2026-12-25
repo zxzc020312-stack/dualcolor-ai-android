@@ -1,0 +1,142 @@
+name: DUAL AI 1.1.3 device verification
+on:
+  push:
+    branches: ["fix/retain-numbers-odds-v1.1.3"]
+    paths: [".github/workflows/check-retention-113.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  devices:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [37, 35]
+    name: Verify API ${{ matrix.api }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    steps:
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Restore stable Alpha03 debug signing key
+        uses: actions/download-artifact@v4
+        with:
+          name: dual-ai-v1-debug-signing-key
+          path: .signing
+          run-id: 51687074616
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install stable Alpha03 debug signing key
+        run: |
+          test -s .signing/debug.keystore
+          mkdir -p "$HOME/.android"
+          cp .signing/debug.keystore "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep "SHA256:"
+
+      - name: Configure preinstalled Android SDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+
+      - name: Retrieve the reviewed 1.1.3 APK and matching test project
+        uses: actions/download-artifact@v4
+        with:
+          name: dual-ai-v1.1.3-alpha03-apk
+          run-id: 51853801220
+          path: build-output
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify build and test on emulator
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          cd build-output
+          echo "d183984229087d4007719b13e1d3d2bd799a53b207b29501df082d5a7426dacc  dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/app-release.apk" | sha256sum -c -
+          echo "7d12135136df5f717a611584c5005b0d3d076a9e25bc296f48aa8a992b4f64fe  DUAL_AI_V1.1.3_Android_Source.zip" | sha256sum -c -
+          unzip -q DUAL_AI_V1.1.3_Android_Source.zip
+          cd DUAL_AI_V1.0_Android
+          sha256sum --quiet -c MANIFEST.sha256
+          gradle :app:assembleDebugAndroidTest --stacktrace > /tmp/compile.log 2>&1 &
+          BUILD_PID=$!
+          set -eu
+          if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          image="system-images;android-37.0;google_apis_ps16k;x86_64"
+          if [ "$API" = 35 ]; then image="system-images;android-35;google_apis;x86_64"; fi
+          sdkmanager "emulator" "$image"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n DualCheck -k "$image" --device pixel_6
+          INI="$(find "$HOME" /tmp -name "DualCheck.ini" -type f -print -quit 2>/dev/null || true)"
+          if [ -n "$INI" ]; then export ANDROID_AVD_HOME="$(dirname "$INI")"; fi
+          adb start-server
+          emulator -avd DualCheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated -camera-front emulated > /tmp/dual-avd.log 2>&1 &
+          trap 'tail -20 /tmp/dual-avd.log; tail -18 /tmp/compile.log; adb logcat -b crash -d | tail -30; adb emu kill || true' EXIT
+          timeout 170 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$API"
+          if [ "$API" = 37 ]; then
+            test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = "16384"
+            adb shell setprop bionic.linker.16kb.app_compat.enabled fatal
+            adb shell setprop pm.16kb.app_compat.disabled true
+          fi
+          adb shell input keyevent 82
+          for opt in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$opt" 0; done
+          wait "$BUILD_PID" || { tail -100 /tmp/compile.log; exit 1; }
+          mkdir -p reports
+          bin=../dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk
+          adb install "$bin/debug/app-debug.apk"
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell pm list instrumentation
+          run_cases() {
+            local name="$1"
+            local cases="$2"
+            timeout 600 adb shell am instrument -w -r -e class "$cases" com.dualai.app.debug.alpha03.test/androidx.test.runner.AndroidJUnitRunner | tee "reports/$name.txt"
+            grep -q 'OK (.*test' "reports/$name.txt"
+            ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' "reports/$name.txt"
+          }
+          if [ "$API" = 37 ]; then
+            run_cases retention com.dualai.app.NumberRetentionTest
+            run_cases regression com.dualai.app.CustomPlanPersistenceDeviceTest,com.dualai.app.DeviceTest
+            adb logcat -d -s DualBacktest:I | grep ROLLING_BACKTEST | tee reports/backtest.txt
+          else
+            run_cases camera 'com.dualai.app.DeviceTest#cameraCaptureOnAndroid15Emulator'
+          fi
+          adb install "$bin/release/app-release.apk"
+          adb logcat -c
+          for pass in 1 2; do
+            adb shell am start -W -n com.dualai.app/.MainActivity
+            sleep 7
+            adb shell pidof com.dualai.app
+            adb shell am force-stop com.dualai.app
+          done
+          if adb logcat -d -s AndroidRuntime | grep -q 'FATAL EXCEPTION'; then exit 1; fi
+          echo "Release startup and restart passed" >reports/launch.txt
+
+      - name: Save verification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dual-113-verification-api-${{ matrix.api }}
+          path: build-output/DUAL_AI_V1.0_Android/reports/
+          retention-days: 14
