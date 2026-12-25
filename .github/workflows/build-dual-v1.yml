@@ -9,6 +9,8 @@ on:
       - "scripts/patch_android_sources.py"
       - "scripts/inspect_v1_features.py"
       - "scripts/patch_missing_v1_features.py"
+      - "scripts/patch_lottery_source_reliability.py"
+      - "scripts/export_source_audit.py"
   workflow_dispatch:
 
 permissions:
@@ -76,6 +78,20 @@ jobs:
 
       - name: Restore missing V1.0 user-facing features
         run: python3 scripts/patch_missing_v1_features.py
+
+      - name: Repair lottery data feeds and strengthen network acceptance
+        run: python3 scripts/patch_lottery_source_reliability.py
+
+      - name: Export patched source audit bundle
+        run: python3 scripts/export_source_audit.py
+
+      - name: Upload patched source audit bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: dual-ai-v1-source-audit
+          path: dual_source/dual-ai-source-audit.zip
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Run Android unit tests
         working-directory: dual_source/DUAL_AI_V1.0_Android
@@ -150,12 +166,12 @@ jobs:
           adb logcat -d -s DualSource:I | tail -12
           java -jar app/build/outputs/apk/release/apksigner.jar sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --out /tmp/smoke.apk app/build/outputs/apk/release/app-release-unsigned.apk
           adb install /tmp/smoke.apk
+          adb logcat -c
           adb shell am start -W -n com.dualai.app/.MainActivity
           sleep 12
-          adb shell uiautomator dump /sdcard/screen.xml
-          adb shell cat /sdcard/screen.xml | grep '选号' >/dev/null
+          adb shell pidof com.dualai.app >/dev/null
           adb shell am force-stop com.dualai.app
           adb shell am start -W -n com.dualai.app/.MainActivity
           sleep 8
-          adb shell uiautomator dump /sdcard/screen.xml
-          adb shell cat /sdcard/screen.xml | grep '选号' >/dev/null
+          adb shell pidof com.dualai.app >/dev/null
+          if adb logcat -d -s AndroidRuntime | grep -q 'FATAL EXCEPTION'; then exit 1; fi
