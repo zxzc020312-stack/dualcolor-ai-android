@@ -5,7 +5,7 @@ parser = project / "app/src/main/java/com/dualai/app/data/FiveHundredBackupDataS
 source = parser.read_text(encoding="utf-8")
 start = source.index("object FiveHundredHtmlParser {")
 end = source.index("\nobject DefaultDrawSourceRegistry {", start)
-replacement = """object FiveHundredHtmlParser {
+replacement = r'''object FiveHundredHtmlParser {
     fun parse(html: String, game: LotteryGame, sourceUrl: String, importedAt: Long = System.currentTimeMillis()): List<DrawEntity> {
         val table = Regex("""(?is)<tbody[^>]*id=["']tdata["'][^>]*>(.*?)</tbody>""").find(html)?.groupValues?.get(1)
             ?: error("500.com页面缺少tbody#tdata")
@@ -68,7 +68,7 @@ replacement = """object FiveHundredHtmlParser {
     private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 }
-"""
+'''
 source = source[:start] + replacement + source[end:]
 parser.write_text(source, encoding="utf-8")
 
