@@ -109,6 +109,7 @@ gate_engine.write_text('''package com.dualai.app.domain.engine
 
 import com.dualai.app.data.local.DrawEntity
 import com.dualai.app.domain.model.LotteryGame
+import com.dualai.app.domain.rules.OfficialRules
 import java.security.MessageDigest
 
 /**
@@ -130,6 +131,7 @@ object AiAnalysisGate {
             .toList()
         val payload = buildString {
             append("DUAL-AI-PREFLIGHT-v1|").append(game.name).append('|')
+            append("rule=").append(if (game == LotteryGame.SSQ) OfficialRules.ssq2026.version else OfficialRules.dlt2026.version).append('|')
             append("tickets=").append(ticketCount).append('|')
             append("models=").append(ResearchModelRegistry.definitions.joinToString(",") {
                 it.id.id + ":" + it.version
@@ -183,6 +185,7 @@ patch(selection,
     val aiAnalysisReady = aiAnalysisGate?.let {
         it.fingerprint == aiAnalysisFingerprint &&
             it.ticketCount == count &&
+            it.drawCount >= 20 && it.cutoffIssue.isNotBlank() &&
             it.modelCount == ResearchModelRegistry.definitions.size &&
             it.randomBaselineCount == count &&
             it.completedAt > 0L
@@ -298,6 +301,7 @@ patch(selection,
                 require(savedGate != null &&
                     savedGate.fingerprint == currentFingerprint &&
                     savedGate.ticketCount == count &&
+                    savedGate.drawCount >= 20 && savedGate.cutoffIssue.isNotBlank() &&
                     savedGate.modelCount == ResearchModelRegistry.definitions.size &&
                     savedGate.randomBaselineCount == count &&
                     savedGate.completedAt > 0L) {
