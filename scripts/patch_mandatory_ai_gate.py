@@ -444,11 +444,6 @@ patch(selection,
     'Text(if (tickets.isEmpty()) "这是正式选号前置分析，尚未生成正式组合。A-H提供号码层面的赞成、反对、待定意见，R提供同注数随机对照；当前没有模型获得正式预测影响权重。" else "正式方案已由数学覆盖引擎独立生成。A-H提供号码层面的赞成、反对、待定意见，R提供同注数随机对照；当前没有模型获得正式预测影响权重。")',
     "preflight panel wording")
 
-patch(home,
-    '                                syncMessage = "更新失败：${error.message ?: "请检查网络后重试"}。已保存的历史数据不会删除。"',
-    '                                syncMessage = "更新失败：${error.message ?: "请检查网络后重试"}。已保存的历史数据不会删除。\\nAI前置分析状态已重置；重新联网核验后，请在正式选号前运行A-H+R分析。"',
-    "home sync failure explains gate reset")
-
 settings = BASE / "app/src/main/java/com/dualai/app/ui/screens/SettingsScreen.kt"
 old_manual = '''        SectionCard("使用说明 · 从更新到复盘") {
             Text("1  首页更新开奖。研究模型至少需要 20 期已核验记录，未核验数据不参与判奖。")
@@ -476,6 +471,11 @@ patch(home,
     '                                if (summary.settlementWarnings.isNotEmpty()) syncMessage += "\\n" + summary.settlementWarnings.joinToString("；")',
     '                                if (summary.settlementWarnings.isNotEmpty()) syncMessage += "\\n" + summary.settlementWarnings.joinToString("；")\n                                syncMessage += "\\nAI前置分析状态已重置：进入正式选号后，必须重新运行A-H模型 + R随机对照，完成后才能生成正式方案。"',
     "home sync message explains mandatory AI rerun")
+
+patch(home,
+    '                                syncMessage = "更新失败：${error.message ?: "请检查网络后重试"}。已保存的历史数据不会删除。"',
+    '                                syncMessage = "更新失败：${error.message ?: "请检查网络后重试"}。已保存的历史数据不会删除。\\nAI前置分析状态已重置；重新联网核验后，请在正式选号前运行A-H+R分析。"',
+    "home sync failure explains gate reset")
 
 test = BASE / "app/src/test/java/com/dualai/app/domain/engine/AiAnalysisGateTest.kt"
 test.parent.mkdir(parents=True, exist_ok=True)
