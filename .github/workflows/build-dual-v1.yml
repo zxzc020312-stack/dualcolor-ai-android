@@ -18,7 +18,7 @@ on:
       - "scripts/patch_historical_feed_parser_resilience.py"
       - "scripts/apply_ui_refresh_runner.py"
       - "scripts/apply_ui_refresh.py.gz.b64"
-      - "scripts/export_source_audit.py"
+      - "scripts/patch_memory_restore_test.py"\n      - "scripts/export_source_audit.py"
   workflow_dispatch:
 
 permissions:
