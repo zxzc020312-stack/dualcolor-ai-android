@@ -10,6 +10,7 @@ on:
       - "scripts/inspect_v1_features.py"
       - "scripts/patch_missing_v1_features.py"
       - "scripts/patch_lottery_source_reliability.py"
+      - "scripts/patch_zone_strategy.py"
       - "scripts/export_source_audit.py"
   workflow_dispatch:
 
@@ -81,6 +82,9 @@ jobs:
 
       - name: Repair lottery data feeds and strengthen network acceptance
         run: python3 scripts/patch_lottery_source_reliability.py
+
+      - name: Integrate DLT seven-zone research strategy
+        run: python3 scripts/patch_zone_strategy.py
 
       - name: Export patched source audit bundle
         run: python3 scripts/export_source_audit.py

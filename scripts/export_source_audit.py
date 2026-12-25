@@ -21,6 +21,7 @@ explicit = [
     Path("scripts/patch_android_sources.py"),
     Path("scripts/patch_missing_v1_features.py"),
     Path("scripts/patch_lottery_source_reliability.py"),
+    Path("scripts/patch_zone_strategy.py"),
     Path("scripts/inspect_v1_features.py"),
 ]
 files = set()
