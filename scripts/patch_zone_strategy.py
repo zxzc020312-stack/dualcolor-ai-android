@@ -418,3 +418,75 @@ class SevenZoneStrategyTest {
 ''', encoding="utf-8")
 
 print("Seven-zone strategy integrated into model D, data review, and regression tests.")
+
+
+# Strictly enforce the agreed DLT seven-zone cap: no more than two fixed
+# front numbers may come from any five-number zone. Never silently waive it.
+strategy_source = strategy.read_text(encoding="utf-8")
+strategy_anchor = '        val requiredPoolSize = minimumPoolSize(requiredTickets)'
+strategy_insert = '''        require(fixed.all { it in 1..35 } && excluded.all { it in 1..35 }) { "大乐透前区固号或弃号必须在01至35之间" }
+        require(fixed.intersect(excluded).isEmpty()) { "同一号码不能同时设为固定和弃号" }
+        require(fixed.groupingBy { zoneOf(it) }.eachCount().values.all { it <= 2 }) {
+            "七区规则要求每个五号码区最多固定2个；请调整固号后再生成。"
+        }
+        val requiredPoolSize = minimumPoolSize(requiredTickets)
+'''
+if "七区规则要求每个五号码区最多固定2个" not in strategy_source:
+    if strategy_source.count(strategy_anchor) != 1:
+        raise SystemExit("Seven-zone fixed-number validation anchor mismatch.")
+    strategy_source = strategy_source.replace(strategy_anchor, strategy_insert.rstrip("\\n"), 1)
+strategy_source = strategy_source.replace(
+'''        val fixedConflict = fixed.groupBy { zoneOf(it) }.any { it.value.size > 2 }
+        return "D模型七区候选池：" + zones + zoneExpansion + "；共" + pool.size + "/15个（热" + hot + "、温" + warm + "、冷" + cold + "；目标60/30/10），每区最多2个。" +
+            (if (fixedConflict) " 固号优先：存在单区固定号超过2个，已按用户固定设置保留。" else "") +
+            " 此为实验过滤，不是中奖概率。"
+''',
+'''        return "D模型七区候选池：" + zones + zoneExpansion + "；共" + pool.size + "/15个（热" + hot + "、温" + warm + "、冷" + cold + "；目标60/30/10），每区最多2个。此为实验过滤，不是中奖概率。"
+''', 1)
+strategy.write_text(strategy_source, encoding="utf-8")
+
+competition = main / "domain/engine/ModelCompetitionEngine.kt"
+competition_source = competition.read_text(encoding="utf-8")
+competition_anchor = '''        require(game.frontPoolSize - constraints.excludedFront.size >= game.frontPickCount &&
+            game.backPoolSize - constraints.excludedBack.size >= game.backPickCount) { "弃号过多，剩余号码不足以组成一注" }
+'''
+competition_insert = competition_anchor + '''        if (game == LotteryGame.DLT) {
+            require(constraints.fixedFront.groupingBy { (it - 1) / 5 }.eachCount().values.all { it <= 2 }) {
+                "大乐透七区规则要求每个五号码区最多固定2个；请调整固号后再生成。"
+            }
+        }
+'''
+if "大乐透七区规则要求每个五号码区最多固定2个" not in competition_source:
+    if competition_source.count(competition_anchor) != 1:
+        raise SystemExit("ModelCompetitionEngine fixed-zone validation anchor mismatch.")
+    competition_source = competition_source.replace(competition_anchor, competition_insert, 1)
+competition.write_text(competition_source, encoding="utf-8")
+
+test_source = test.read_text(encoding="utf-8")
+if "rejectsMoreThanTwoFixedNumbersInOneZone" not in test_source:
+    new_test = '''
+    @Test fun rejectsMoreThanTwoFixedNumbersInOneZone() {
+        val draws = listOf(
+            draw(0, listOf(1,8,15,22,29)),
+            draw(1, listOf(2,9,16,23,30)),
+            draw(2, listOf(3,10,17,24,31)),
+            draw(3, listOf(4,11,18,25,32)),
+            draw(4, listOf(5,12,19,26,33))
+        )
+        val features = (1..35).map { number ->
+            NumberFeature(number,0,0,0,0,0,0.0,0.0,0.0,0.0,(number-1)/5,0.0)
+        }
+        try {
+            SevenZoneStrategy.candidatePool(draws, features, (1..35).associateWith { it.toDouble() }, setOf(1,2,3), emptySet())
+            fail("A third fixed number in one five-number zone must be rejected")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+'''
+    close_index = test_source.rfind("}")
+    if close_index < 0:
+        raise SystemExit("SevenZoneStrategyTest class closing brace not found.")
+    test_source = test_source[:close_index] + new_test + test_source[close_index:]
+    test.write_text(test_source, encoding="utf-8")
+
+print("Strict DLT per-zone fixed-number cap and regression test applied.")
