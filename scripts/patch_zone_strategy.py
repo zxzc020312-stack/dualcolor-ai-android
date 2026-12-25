@@ -379,7 +379,7 @@ class SevenZoneStrategyTest {
         assertEquals(5, SevenZoneStrategy.minimumPoolSize(1))
         assertEquals(6, SevenZoneStrategy.minimumPoolSize(5))
         assertEquals(7, SevenZoneStrategy.minimumPoolSize(10))
-        assertEquals(8, SevenZoneStrategy.minimumPoolSize(20))
+        assertEquals(7, SevenZoneStrategy.minimumPoolSize(20))
         assertEquals(8, SevenZoneStrategy.minimumPoolSize(30))
     }
 

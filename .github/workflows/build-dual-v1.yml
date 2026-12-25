@@ -84,7 +84,7 @@ jobs:
       - name: Repair lottery feeds, accept verified backups and test offline fallback
         run: python3 scripts/patch_lottery_source_reliability.py
 
-      - name: Integrate DLT seven-zone research strategy
+      - name: Integrate DLT seven-zone research strategy and ticket-count pool sizing
         run: python3 scripts/patch_zone_strategy.py
 
       - name: Integrate combination shape analytics
