@@ -164,6 +164,7 @@ replace_required(
 # Separate-provider agreement is a useful cross-check, but does not prove that the providers
 # obtain their records from independent upstream feeds. Keep that limitation visible.
 reconcile = root / "data/DrawReconciliation.kt"
+backup_data = root / "data/FiveHundredBackupDataSource.kt"
 unit_tests = Path("dual_source/DUAL_AI_V1.0_Android/app/src/test/java/com/dualai/app/data/DrawReconcilerTest.kt")
 replace_required(
     reconcile,
@@ -210,7 +211,7 @@ replace_required(
     "use provider grouping map"
 )
 replace_required(
-    data,
+    backup_data,
     'independenceGroupBySource = mapOf(',
     'providerGroupBySource = mapOf(',
     "rename default source provider grouping"
