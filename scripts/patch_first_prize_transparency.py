@@ -226,4 +226,15 @@ class PlanAuditLockedFrontTest {
 '''
 test_path.write_text(test_source, encoding="utf-8")
 
+# 6) Version the functional optimizer/UI correction as V1.1.4.
+version_path = BASE / "app/build.gradle.kts"
+version_source = version_path.read_text(encoding="utf-8")
+old_version = '        versionCode = 14\n        versionName = "1.1.3"\n'
+new_version = '        versionCode = 15\n        versionName = "1.1.4"\n'
+if old_version in version_source:
+    version_source = replace_once(version_source, old_version, new_version, "app version bump")
+elif new_version not in version_source:
+    raise SystemExit("Unexpected app version; expected V1.1.3 or V1.1.4")
+version_path.write_text(version_source, encoding="utf-8")
+
 print("FIRST_PRIZE_TRANSPARENCY_AND_LOCKED_FRONT_OPTIMIZER_PATCH_OK")
