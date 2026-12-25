@@ -1,0 +1,71 @@
+name: Standalone package acceptance
+on:
+  push:
+    branches: ["dual-v1.0-rebuild"]
+    paths: [".github/workflows/dual-device.yml"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dual-ai-v1.0-alpha03-debug-apk
+          run-id: 51766845554
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Test release on Android 11
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
+          keytool -genkeypair -alias smoke -keystore /tmp/test.p12 -storepass android -keyalg RSA -validity 2 -dname CN=Emulator
+          java -jar app/build/outputs/apk/release/apksigner.jar sign --ks /tmp/test.p12 --ks-pass pass:android --out /tmp/check.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          sdkmanager "emulator" "system-images;android-30;google_apis;x86_64" >/tmp/sdk
+          echo no | avdmanager create avd -n DualQA -k "system-images;android-30;google_apis;x86_64" --device pixel
+          adb start-server
+          emulator -avd DualQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated -no-metrics -no-skin > /tmp/emulator.log 2>&1 &
+          trap 'tail -30 /tmp/emulator.log; timeout 8 adb logcat -b crash -d | tail -50; timeout 8 adb emu kill || true' EXIT
+          timeout 200 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb install -g /tmp/check.apk
+          adb shell am start -W -n com.dualai.app/.MainActivity
+          sleep 10
+          python3 - <<'PY'
+          import subprocess as s,time,re,xml.etree.ElementTree as ET
+          def adb(*args):return s.check_output(["adb","shell",*map(str,args)],timeout=25).decode().strip()
+          def tap(label,click=True):
+              for _ in range(10):
+                  time.sleep(1)
+                  adb("uiautomator","dump","/sdcard/a.xml")
+                  page=ET.fromstring(adb("cat","/sdcard/a.xml"))
+                  for n in page.iter("node"):
+                      if n.get("text")==label:
+                          print("FOUND",label,flush=True)
+                          x,y,x2,y2=map(int,re.findall("[0-9]+",n.get("bounds")))
+                          if click:adb("input","tap",(x+x2)//2,(y+y2)//2)
+                          return
+                  print([n.get("text")[:24] for n in page.iter("node") if n.get("text")],flush=True)
+                  adb("input","swipe",470,1450,470,830,530)
+              raise Exception(label)
+          tap("选号")
+          tap("自定义生成")
+          tap("生成方案")
+          tap("保存到 A")
+          tap("确认写入A")
+          tap("记录")
+          tap("使用应用内相机")
+          time.sleep(5)
+          tap("拍照并预览")
+          tap("清除图片")
+          tap("打开手机自带相机",False)
+          adb("am","force-stop","com.dualai.app")
+          adb("am","start","-W","-n","com.dualai.app/.MainActivity")
+          time.sleep(5)
+          tap("选号")
+          tap("看号码")
+          tap("收起",False)
+          PY
