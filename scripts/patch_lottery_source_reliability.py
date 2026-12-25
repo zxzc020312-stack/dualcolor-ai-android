@@ -44,7 +44,7 @@ replace_required(
 ''',
     '''                    when {
                         !isVerified -> "待核验数据：仅供查看，不参与模型、回测或判奖"
-                        hasOfficialPrimary -> "官方主源通过校验"
+                        hasOfficialPrimary -> "官方来源通过校验"
                         else -> "备用来源运营方交叉核对（上游独立性未验证）"
                     },
 ''',
@@ -186,7 +186,7 @@ replace_required(
 replace_required(
     sync,
     '            append(when { !successful -> "未获得可用数据，保留历史记录"; primaryReachable -> "主源更新成功"; else -> "主源不可用，采用双备用源一致的结果" })\n',
-    '            append(when { !successful -> "未获得可用数据，保留历史记录"; primaryAccepted -> "主源核验更新成功"; else -> "主源未采纳，采用双备用源一致的结果" })\n',
+    '            append(when { !successful -> "未获得可用数据，保留历史记录"; primaryAccepted -> "官方来源核验更新成功"; else -> "主源未采纳，采用双备用源一致的结果" })\n',
     "primary source status wording"
 )
 
@@ -257,7 +257,7 @@ elif "providerGroupBySource = mapOf(" not in backup_content:
 replace_required(
     reconcile,
     '                chosen, "已通过${independentGroups.size}个独立来源组核验"\n',
-    '                chosen, if (hasOfficialPrimary) "官方主源通过期号、日期、号码和摘要校验；备用来源对照另行记录" else "已通过${providerGroups.size}个不同来源运营方交叉核对；上游独立性尚未验证"\n',
+    '                chosen, if (hasOfficialPrimary) "官方来源通过期号、日期、号码和摘要校验；区域官方公告与中央官方源归入同一官方机构组" else "已通过${providerGroups.size}个不同来源运营方交叉核对；上游独立性尚未验证"\n',
     "truthful cross-check detail"
 )
 replace_required(
@@ -360,7 +360,7 @@ internal object SwlcSsqHtmlParser {
         }
         require(parsed.isNotEmpty()) { "上海福彩官方页面没有解析到有效开奖记录" }
         require(parsed.map { it.issue }.distinct().size == parsed.size) { "上海福彩官方页面存在重复期号" }
-        parsed.sortedBy { it.drawDateBoundaryEpochMillis }
+        return parsed.sortedBy { it.drawDateBoundaryEpochMillis }
     }
 
     private fun twoDigitNumbers(value: String): List<Int> =
@@ -438,7 +438,7 @@ internal object ShanghaiSportsLotteryDltHtmlParser {
         }
         val poolRaw = Regex("([0-9,]+\\.\\d{2})元奖金滚入下期奖池").find(text)?.groupValues?.get(1)
         val issue = normalizeDltIssue(issueRaw)
-        DrawEntity(
+        return DrawEntity(
             game = LotteryGame.DLT.name,
             issue = issue,
             drawDate = date,
