@@ -19,6 +19,7 @@ patch = Path("scripts/patch_integrated_first_prize_test.py").read_text(encoding=
 exec(compile(patch, "scripts/patch_integrated_first_prize_test.py", "exec"), {"__name__": "__main__"})
 # V1.1.0 device regression: wait for Room-backed builder readiness before tapping the generator.
 # CI device cleanup is bounded; never wait indefinitely for an emulator process to exit.
+# API35 camera validation is isolated from the two-lottery generation/save regression.
 patch = Path("scripts/patch_memory_restore_test.py").read_text(encoding="utf-8")
 exec(compile(patch, "scripts/patch_memory_restore_test.py", "exec"), {"__name__": "__main__"})
 
