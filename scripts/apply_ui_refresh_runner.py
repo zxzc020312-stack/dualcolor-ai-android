@@ -15,3 +15,5 @@ exec(compile(patch, "scripts/patch_first_prize_primary.py", "exec"), {"__name__"
 # Updated endpoint patch adds an end-to-end second-prize-only governance regression.
 
 # Update integrated top-only expectations for first-prize primary scoring.
+
+# Correct the integrated test's first-prize and top-two paired-win expectations.
