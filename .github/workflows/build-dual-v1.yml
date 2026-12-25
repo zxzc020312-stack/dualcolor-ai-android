@@ -132,17 +132,17 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           "$APKSIGNER" verify --print-certs dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Verify 16 KB APK ZIP alignment
-        run: |
-          ZIPALIGN="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
-          "$ZIPALIGN" -c -P 16 -v 4 dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/app-release-unsigned.apk
-
       - name: Build standalone release and Android checks
         working-directory: dual_source/DUAL_AI_V1.0_Android
         run: |
           gradle :app:assembleRelease :app:assembleDebugAndroidTest --stacktrace
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" app/build/outputs/apk/release/
           java -jar app/build/outputs/apk/release/apksigner.jar version
+
+      - name: Verify 16 KB APK ZIP alignment
+        run: |
+          ZIPALIGN="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
+          "$ZIPALIGN" -c -P 16 -v 4 dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:

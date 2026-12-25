@@ -1,6 +1,6 @@
 from pathlib import Path
 
-# Keep DLT zone-pool sizing tied to requested ticket count; package source only after every patch is applied.
+# Keep DLT zone-pool sizing tied to requested ticket count; run 16 KB ZIP checks only after release APK exists.
 
 project = Path("dual_source/DUAL_AI_V1.0_Android")
 main = project / "app/src/main/java/com/dualai/app"
