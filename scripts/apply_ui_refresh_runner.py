@@ -18,6 +18,7 @@ exec(compile(patch, "scripts/patch_first_prize_primary.py", "exec"), {"__name__"
 patch = Path("scripts/patch_integrated_first_prize_test.py").read_text(encoding="utf-8")
 exec(compile(patch, "scripts/patch_integrated_first_prize_test.py", "exec"), {"__name__": "__main__"})
 # V1.1.0 device regression: wait for Room-backed builder readiness before tapping the generator.
+# CI device cleanup is bounded; never wait indefinitely for an emulator process to exit.
 patch = Path("scripts/patch_memory_restore_test.py").read_text(encoding="utf-8")
 exec(compile(patch, "scripts/patch_memory_restore_test.py", "exec"), {"__name__": "__main__"})
 
