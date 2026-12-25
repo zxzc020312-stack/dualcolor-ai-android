@@ -423,6 +423,11 @@ patch(selection,
                                 }''',
     "final lock rechecks AI gate")
 
+patch(selection,
+    'Text("正式方案已由数学覆盖引擎独立生成。A-H提供号码层面的赞成、反对、待定意见，R提供同注数随机对照；当前没有模型获得正式预测影响权重。")',
+    'Text(if (tickets.isEmpty()) "这是正式选号前置分析，尚未生成正式组合。A-H提供号码层面的赞成、反对、待定意见，R提供同注数随机对照；当前没有模型获得正式预测影响权重。" else "正式方案已由数学覆盖引擎独立生成。A-H提供号码层面的赞成、反对、待定意见，R提供同注数随机对照；当前没有模型获得正式预测影响权重。")',
+    "preflight panel wording")
+
 settings = BASE / "app/src/main/java/com/dualai/app/ui/screens/SettingsScreen.kt"
 old_manual = '''        SectionCard("使用说明 · 从更新到复盘") {
             Text("1  首页更新开奖。研究模型至少需要 20 期已核验记录，未核验数据不参与判奖。")
