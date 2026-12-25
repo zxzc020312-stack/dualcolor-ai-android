@@ -63,7 +63,8 @@ object SevenZoneStrategy {
             val actual = recentFronts.sumOf { front -> front.count { it in range } }
             val p = range.count().toDouble() / 35.0
             val expected = recentFronts.size * 5.0 * p
-            val standardDeviation = sqrt(recentFronts.size * 5.0 * p * (1.0 - p))
+            val finitePopulationCorrection = (35.0 - 5.0) / (35.0 - 1.0)
+            val standardDeviation = sqrt(recentFronts.size * 5.0 * p * (1.0 - p) * finitePopulationCorrection)
             ThirdRegionSignal(
                 label = listOf("01–12", "13–24", "25–35")[index],
                 actualCount = actual,
@@ -117,9 +118,11 @@ object SevenZoneStrategy {
         scores: Map<Int, Double>,
         fixed: Set<Int>,
         excluded: Set<Int>,
-        limit: Int = 15
+        limit: Int = 15,
+        requiredTickets: Int = 5
     ): List<Int> {
         require(limit in 5..15) { "七区候选池上限必须为5至15" }
+        val requiredPoolSize = minimumPoolSize(requiredTickets)
         val report = analyze(draws) ?: error("七区断区模型至少需要5期已核验大乐透数据")
         val fixedZones = fixed.map { zoneOf(it) }.distinct()
         val rankedZones = report.zones.sortedWith(compareByDescending<SevenZoneSignal> { it.score }.thenBy { it.zoneIndex })
@@ -137,13 +140,15 @@ object SevenZoneStrategy {
         val chosenZones = mutableListOf<Int>()
         for (zone in zoneOrder) {
             chosenZones += zone
-            if (chosenZones.size >= 5 && capacity(chosenZones) >= 5) break
+            if (chosenZones.size >= 5 && capacity(chosenZones) >= requiredPoolSize) break
         }
         if (chosenZones.size < 5) {
             rankedZones.forEach { if (it !in chosenZones && chosenZones.size < 5) chosenZones += it }
         }
         val targetSize = minOf(limit, 10, capacity(chosenZones))
-        require(targetSize >= 5) { "固号、弃号与每区最多2个的七区约束冲突，模型D无法组成5个候选号" }
+        require(targetSize >= requiredPoolSize) {
+            "固号、弃号与每区最多2个的七区约束下，候选池不足以生成" + requiredTickets + "注；请调整固号/弃号或减少注数"
+        }
 
         val featureByNumber = features.associateBy { it.number }
         val zoneCounts = IntArray(7)
@@ -205,10 +210,11 @@ object SevenZoneStrategy {
         val hot = pool.count { (byNumber[it]?.zScore100 ?: 0.0) >= 1.0 }
         val cold = pool.count { (byNumber[it]?.zScore100 ?: 0.0) <= -1.0 }
         val warm = pool.size - hot - cold
-        val zones = pool.map { zoneOf(it) }.distinct().sorted()
-            .joinToString("、") { report.zones.first { z -> z.zoneIndex == it }.label }
+        val zoneIds = pool.map { zoneOf(it) }.distinct().sorted()
+        val zones = zoneIds.joinToString("、") { report.zones.first { z -> z.zoneIndex == it }.label }
+        val zoneExpansion = if (zoneIds.size > 5) "（因固号/弃号/注数约束扩展至" + zoneIds.size + "区）" else ""
         val fixedConflict = fixed.groupBy { zoneOf(it) }.any { it.value.size > 2 }
-        return "D模型七区候选池：" + zones + "；共" + pool.size + "/15个（热" + hot + "、温" + warm + "、冷" + cold + "；目标60/30/10），每区最多2个。" +
+        return "D模型七区候选池：" + zones + zoneExpansion + "；共" + pool.size + "/15个（热" + hot + "、温" + warm + "、冷" + cold + "；目标60/30/10），每区最多2个。" +
             (if (fixedConflict) " 固号优先：存在单区固定号超过2个，已按用户固定设置保留。" else "") +
             " 此为实验过滤，不是中奖概率。"
     }
@@ -241,6 +247,17 @@ object SevenZoneStrategy {
         }
     }
 
+    fun minimumPoolSize(requiredTickets: Int): Int {
+        require(requiredTickets in 1..30) { "模型实验注数必须为1至30" }
+        return (5..10).firstOrNull { choose(it, 5) >= requiredTickets } ?: 10
+    }
+
+    private fun choose(n: Int, k: Int): Long {
+        var result = 1L
+        for (i in 1..k) result = result * (n - k + i) / i
+        return result
+    }
+
     private fun zoneOf(number: Int): Int = (number - 1) / 5
     private fun parseNumbers(value: String): List<Int> =
         value.split(Regex("[,，、\\s]+")).filter { it.isNotBlank() }.mapNotNull { it.toIntOrNull() }
@@ -265,7 +282,7 @@ replace_required(
             val frontPool = candidatePool(scores.front, FRONT_POOL_LIMIT, constraints.fixedFront, constraints.excludedFront, game.frontPickCount)
 ''',
     '''            val frontPool = if (game == LotteryGame.DLT && definition.id == ResearchModelId.D) {
-                SevenZoneStrategy.candidatePool(draws, snapshot.front, scores.front, constraints.fixedFront, constraints.excludedFront, FRONT_POOL_LIMIT)
+                SevenZoneStrategy.candidatePool(draws, snapshot.front, scores.front, constraints.fixedFront, constraints.excludedFront, FRONT_POOL_LIMIT, ticketCount)
             } else {
                 candidatePool(scores.front, FRONT_POOL_LIMIT, constraints.fixedFront, constraints.excludedFront, game.frontPickCount)
             }
@@ -358,6 +375,14 @@ class SevenZoneStrategyTest {
         assertEquals(3, report.regions.size)
     }
 
+    @Test fun requiredPoolSizeScalesWithTicketCount() {
+        assertEquals(5, SevenZoneStrategy.minimumPoolSize(1))
+        assertEquals(6, SevenZoneStrategy.minimumPoolSize(5))
+        assertEquals(7, SevenZoneStrategy.minimumPoolSize(10))
+        assertEquals(8, SevenZoneStrategy.minimumPoolSize(20))
+        assertEquals(8, SevenZoneStrategy.minimumPoolSize(30))
+    }
+
     @Test fun candidatePoolHonorsFixedExcludedTwoPerZoneAndHeatTargets() {
         val draws = listOf(
             draw(0, listOf(1,8,15,22,29)),
@@ -380,8 +405,9 @@ class SevenZoneStrategyTest {
             )
         }
         val scores = (1..35).associateWith { it.toDouble() }
-        val pool = SevenZoneStrategy.candidatePool(draws, features, scores, setOf(1), setOf(2))
-        assertTrue(pool.size in 5..15)
+        val pool = SevenZoneStrategy.candidatePool(draws, features, scores, setOf(1), setOf(2), requiredTickets = 30)
+        assertTrue(pool.size >= SevenZoneStrategy.minimumPoolSize(30))
+        assertTrue(pool.size <= 15)
         assertTrue(1 in pool)
         assertFalse(2 in pool)
         assertTrue(pool.groupingBy { (it-1)/5 }.eachCount().values.all { it <= 2 })
