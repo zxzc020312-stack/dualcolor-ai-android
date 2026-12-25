@@ -81,6 +81,12 @@ jobs:
         working-directory: dual_source/DUAL_AI_V1.0_Android
         run: gradle :app:testDebugUnitTest --stacktrace
 
+      - name: Package the offline JVM replay runner
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        run: |
+          mkdir -p replay
+          jar cf replay/engine.jar -C app/build/tmp/kotlin-classes/debug com/dualai/app/domain -C app/build/tmp/kotlin-classes/debug com/dualai/app/data/local -C app/build/tmp/kotlin-classes/debugUnitTest com/dualai/app/domain/engine
+          cp "$(find "$HOME/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib" -name 'kotlin-stdlib-[0-9]*.jar' | sort -V | tail -1)" replay/kotlin.jar
       - name: Build universal debug APK
         working-directory: dual_source/DUAL_AI_V1.0_Android
         run: gradle :app:assembleDebug --stacktrace
@@ -106,6 +112,7 @@ jobs:
         with:
           name: dual-ai-v1.0-alpha03-debug-apk
           path: |
+            dual_source/DUAL_AI_V1.0_Android/replay/*.jar
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/*
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
             dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
@@ -118,7 +125,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          if [ -e /dev/kvm ]; then sudo setfacl -m u:"$(id -un)":rw /dev/kvm; fi
+          if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sdkmanager "emulator" "system-images;android-35;default;x86_64"
           echo no | avdmanager create avd -n DualCheck -k "system-images;android-35;default;x86_64" --device pixel_6
