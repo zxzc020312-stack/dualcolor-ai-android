@@ -1,8 +1,8 @@
-name: DUAL AI V1.0 Android Build
+name: DUAL AI V1.1.1 Android Build
 
 on:
   push:
-    branches: ["dual-v1.0-rebuild"]
+    branches: ["dual-v1.0-rebuild", "dual-v1.1-first-prize-governance"]
     paths:
       - "DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip"
       - "BUILD_DUAL_V1.md"
@@ -16,6 +16,8 @@ on:
       - "scripts/patch_android17_camera_fallback.py"
       - "scripts/patch_historical_backtest_and_api15_camera.py"
       - "scripts/patch_historical_feed_parser_resilience.py"
+      - "scripts/patch_first_prize_governance_runner.py"
+      - "scripts/patch_first_prize_governance.py.gz.b64"
       - "scripts/apply_ui_refresh_runner.py"
       - "scripts/apply_ui_refresh.py.gz.b64"
       - "scripts/export_source_audit.py"
@@ -108,13 +110,16 @@ jobs:
       - name: Harden historical feed parsing and add diagnostics
         run: python3 scripts/patch_historical_feed_parser_resilience.py
 
+      - name: Make first-prize evidence the model governance primary
+        run: python3 scripts/patch_first_prize_governance_runner.py
+
       - name: Apply compact premium UI refresh
         run: python3 scripts/apply_ui_refresh_runner.py
 
       - name: Package complete patched Android source
         run: |
-          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.0.md <<'EOF'
-          # DUAL AI V1.1.0 Android Source
+          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.1.md <<'EOF'
+          # DUAL AI V1.1.1 Android Source
 
           This is the complete patched native Android project used by the CI build. It includes the application code, resources, offline OCR integration, local database, probability and portfolio-coverage engines, model experiments, and regression tests. The patch scripts are not required to build this extracted project.
 
@@ -138,7 +143,7 @@ jobs:
           Lottery model scores and historical patterns are experimental research signals, not probabilities or guarantees. Exact theoretical odds and unique-ticket coverage are calculated separately.
           EOF
           cd dual_source
-          zip -qr ../DUAL_AI_V1.1.0_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
+          zip -qr ../DUAL_AI_V1.1.1_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
 
 
       - name: Export patched source audit bundle
@@ -190,12 +195,12 @@ jobs:
       - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.0-alpha03-debug-apk
+          name: dual-ai-v1.1.1-alpha03-debug-apk
           path: |
             dual_source/DUAL_AI_V1.0_Android/replay/*.jar
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/*
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
-            DUAL_AI_V1.1.0_Android_Source.zip
+            DUAL_AI_V1.1.1_Android_Source.zip
             dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
           if-no-files-found: error
           retention-days: 14
@@ -233,6 +238,9 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           gradle :app:connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 5000 {} \; ; exit 1; }
+          mkdir -p test-artifacts/android17
+          cp -a app/build/outputs/androidTest-results test-artifacts/android17/
+          if [ -d app/build/reports/androidTests ]; then cp -a app/build/reports/androidTests test-artifacts/android17/; fi
           adb logcat -d -s DualSource:I | tail -12
           java -jar app/build/outputs/apk/release/apksigner.jar sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --out /tmp/smoke.apk app/build/outputs/apk/release/app-release-unsigned.apk
           adb install /tmp/smoke.apk
@@ -262,14 +270,16 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           gradle :app:connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 5000 {} \; ; exit 1; }
+          mkdir -p test-artifacts/android15
+          cp -a app/build/outputs/androidTest-results test-artifacts/android15/
+          if [ -d app/build/reports/androidTests ]; then cp -a app/build/reports/androidTests test-artifacts/android15/; fi
 
-      - name: Upload Android 17 instrumentation reports
+      - name: Upload Android 17 and Android 15 instrumentation reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.0-android17-test-results
+          name: dual-ai-v1.1.1-device-test-results
           path: |
-            dual_source/DUAL_AI_V1.0_Android/app/build/outputs/androidTest-results/**
-            dual_source/DUAL_AI_V1.0_Android/app/build/reports/androidTests/**
+            dual_source/DUAL_AI_V1.0_Android/test-artifacts/**
           if-no-files-found: warn
           retention-days: 14
