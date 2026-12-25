@@ -160,4 +160,60 @@ replace_required(
     "network reconciliation must be non-empty"
 )
 
+
+# Separate-provider agreement is a useful cross-check, but does not prove that the providers
+# obtain their records from independent upstream feeds. Keep that limitation visible.
+reconcile = root / "data/DrawReconciliation.kt"
+unit_tests = Path("dual_source/DUAL_AI_V1.0_Android/app/src/test/java/com/dualai/app/data/DrawReconcilerTest.kt")
+replace_required(
+    reconcile,
+    '/** Two URLs operated by the same provider count as one source, not two independent confirmations. */',
+    '/** Endpoints are grouped by operator for cross-check; different operators do not prove upstream data independence. */',
+    "source provenance disclaimer"
+)
+replace_required(
+    reconcile,
+    '''            val independentSources = rows.map { it.source }.distinct().sorted()
+            val hasOfficialPrimary = independentSources.any { it in policy.officialPrimarySourceIds }
+            val independentGroups = independentSources.map { policy.independenceGroupBySource[it] ?: it }.distinct()
+            val confirmed = hasOfficialPrimary || independentGroups.size >= 2
+''',
+    '''            val sourceIds = rows.map { it.source }.distinct().sorted()
+            val hasOfficialPrimary = sourceIds.any { it in policy.officialPrimarySourceIds }
+            val providerGroups = sourceIds.map { policy.independenceGroupBySource[it] ?: it }.distinct()
+            val confirmed = hasOfficialPrimary || providerGroups.size >= 2
+''',
+    "source provider grouping"
+)
+replace_required(
+    reconcile,
+    '                verified = true, confirmedBy = independentSources.joinToString(",")\n',
+    '                verified = true, confirmedBy = sourceIds.joinToString(",")\n',
+    "confirmed source identifiers"
+)
+replace_required(
+    reconcile,
+    '                chosen, "已通过\${independentGroups.size}个独立来源组核验"\n',
+    '                chosen, if (hasOfficialPrimary) "官方主源通过期号、日期、号码和摘要校验；备用来源对照另行记录" else "已通过\${providerGroups.size}个不同来源运营方交叉核对；上游独立性尚未验证"\n',
+    "truthful cross-check detail"
+)
+replace_required(
+    unit_tests,
+    '@Test fun independentBackupsMustAgree() {',
+    '@Test fun distinctBackupProvidersMustAgreeWithoutClaimingIndependentUpstream() {',
+    "backup provider test name"
+)
+replace_required(
+    unit_tests,
+    '        assertEquals("backup-a,backup-b", result.accepted.single().confirmedBy)\n',
+    '        assertEquals("backup-a,backup-b", result.accepted.single().confirmedBy)\n        assertTrue(result.decisions.single().detail.contains("上游独立性尚未验证"))\n',
+    "backup provider provenance assertion"
+)
+replace_required(
+    tests,
+    'Reachable sources returned no independently verified rows for ',
+    'Reachable sources returned no cross-checked rows from distinct providers for ',
+    "network quorum wording"
+)
+
 print("Lottery source patch applied: 17500 feeds, CWL session/API headers, Sporttery mobile headers, explicit HTTP diagnostics, truthful source status, and online quorum checks, and offline-safe background synchronization.")
