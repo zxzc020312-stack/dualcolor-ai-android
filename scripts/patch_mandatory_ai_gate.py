@@ -735,4 +735,182 @@ Android 17中的相机专用测试因测试设计而跳过；相机专项在Andr
 - 任何模型均未被证明能预测公平随机开奖；理论一等奖概率仍由去重后的有效投注组合数决定。
 """, encoding="utf-8")
 
+
+(BASE / "README.md").write_text("""# 双彩 AI V1.1.0 — Android 应用
+
+> 唯一宗旨：在不虚构、不夸大、不承诺中奖的前提下，尽最大努力科学地研究预算内真实一等奖机会。公平随机开奖不能被历史冷热号或模型共识预测。
+
+## 当前状态（2026-12-25 CI 最新提交）
+- 原生 Kotlin + Jetpack Compose Android 应用；不是网页壳。
+- applicationId：com.dualai.app；versionCode：11；versionName：1.1.0。
+- minSdk：23（Android 6.0）；targetSdk / compileSdk：35。
+- 最新 GitHub Actions 提交 3b57d4e：完整构建、测试、APK签名校验、16 KB APK ZIP 对齐和模拟器验收全部通过。
+- JVM 单元测试：143 项通过。
+- Android 17（API 37）模拟器：8 项测试，0 失败、0 错误；相机专项按设计跳过。
+- Android 15（API 35）模拟器：CameraX 相机专项 1 项通过。
+- APK 是测试签名包，不是正式商店生产签名包；尚未完成 Redmi K80 等实体设备验收。
+
+## 核心能力
+- 双色球和大乐透分别使用版本化规则；大乐透第26014期起采用2026新规则，双色球2026特别规定福运奖按奖池双门槛状态处理。
+- 单注各奖级精确组合概率；多注去重后一等奖覆盖；最多30注的任意奖结果空间并集精确计算。
+- A-H八个实验研究模型、同注数R随机对照、逐号赞成/反对/待定、模型挑战审查。
+- 正式选号前必须完成A-H+R前置分析；开奖数据、规则、注数、固号/弃号条件改变或恢复备份后，旧授权失效。
+- 正式组合由合法且去重的组合覆盖引擎生成；未被样本外数据证明有效的模型分数不会被冒充为中奖概率，也不会偷偷提高正式选号权重。
+- 开奖前预测锁定、历史快照哈希、开奖后结算、严格滚动回测和配对随机对照。
+- 官方与备用开奖数据源、冲突隔离、离线导入；购买记录、固号/弃号周期、预算保护。
+- CameraX拍照预览/重拍/清除；捆绑离线OCR只识别到待确认文本，不会未经确认自动保存。
+- 本地数据、AES-GCM加密备份/恢复；深浅主题、白话/专业模式。
+
+## 一等奖概率必须这样理解
+每一组不同的合法基本投注组合，对应一个不同的一等奖开奖结果。因此，去重后有N注时：
+- 双色球：一等奖概率 = N / 17,721,088。
+- 大乐透：一等奖概率 = N / 21,425,712。
+- 例如30注且全部不重复：双色球约 1/590,703；大乐透约 1/714,190。
+- 冷热号、断区、和值、连号、结构分和模型投票不会改变单个组合的理论概率。只有增加预算并增加不同组合数，才会线性增加覆盖；应用不会鼓励超预算投注。
+
+## 当前真实数据与回测边界
+- 单次CI实网窗口中，双色球和大乐透各取得120期交叉核验历史数据；500.com与17500.cn可访问，但其上游独立性仍需核实。
+- 本次官方主源分别返回HTTP 403和HTTP 567；这是单次访问结果，不代表长期可用性。
+- 每种彩票以120期数据开展20个目标期的初步滚动回测；A-H与R随机基准均未命中一等奖或二等奖，校正后p值为1.0000。
+- 目前没有证据证明任何模型稳定优于同注数随机基准；这既不是预测成功，也不足以证明未来永远无效。
+- 真实历史样本外验证、长期开奖前锁定评估和数据源持续性仍需扩大。
+
+## 正式发布前仍需完成
+1. Redmi K80及多品牌实体手机安装、启动、相机、OCR、联网、低内存和升级验收。
+2. 官方开奖源长期可用性、两个备用源的上游独立性和数据完整性核验。
+3. 更长历史窗口和持续开奖前锁定的前瞻评估。
+4. 正式生产签名密钥、签名升级链和商店发布包；当前测试签名不能作为生产密钥。
+5. 隐私政策、权限说明、数据库静态加密审查和应用分发合规。
+6. Android 6/32位/低内存设备的性能与兼容性实测。
+
+## 构建
+需要 JDK 17、Android SDK Platform 35、Build Tools 35.0.0、Gradle Wrapper 8.11.1。
+构建命令：./gradlew :app:testDebugUnitTest、./gradlew :app:assembleDebug、./gradlew :app:assembleRelease。
+CI生成的测试安装包使用测试证书；正式发布必须使用用户自己保管的生产签名密钥。
+
+详细结果见 TEST_REPORT.md、BUILD_STATUS.txt、docs/RELEASE_BLOCKERS.md。
+""", encoding="utf-8")
+
+(BASE / "README_DUAL_AI_V1.1.0.md").write_text("""# DUAL AI V1.1.0 Android Source
+
+This is the complete native Android project used by the latest successful CI run (commit 3b57d4e). It includes the app, resources, bundled offline OCR integration, local database, exact probability and portfolio-coverage engines, model experiments, and regression tests.
+
+## Verified build
+- applicationId: com.dualai.app
+- versionCode: 11; versionName: 1.1.0
+- Minimum Android: 6.0 / API 23
+- Compile/target SDK: 35
+- JDK 17; Gradle wrapper 8.11.1
+- 143 JVM tests passed.
+- Android 17 / API 37: 8 instrumentation tests, 0 failures, 0 errors; camera-only case skipped by design.
+- Android 15 / API 35: CameraX test passed.
+- APK signature verification and 16 KB ZIP alignment passed.
+
+## Important signing note
+The CI APK is signed with a stable test/debug certificate so it can be installed for device testing. It is not a production Play Store signing identity. A production release must be built and signed with a private release keystore controlled by the owner.
+
+## Build commands
+- Unit tests: ./gradlew :app:testDebugUnitTest
+- Debug APK: ./gradlew :app:assembleDebug
+- Unsigned release APK: ./gradlew :app:assembleRelease
+
+Debug package ID: com.dualai.app.debug.alpha03.
+Test release package ID: com.dualai.app.
+
+User data is stored locally. Export an in-app encrypted backup before uninstalling or changing signing keys. Never commit keystores, passwords, or personal lottery records to source control.
+
+Lottery model scores and historical patterns are experimental research signals, not probabilities or guarantees. Exact theoretical odds and unique-ticket coverage are calculated separately. No model has demonstrated a stable advantage over an equal-ticket-count random baseline.
+""", encoding="utf-8")
+
+(BASE / "NEXT_STEPS.md").write_text("""# DUAL AI V1.1.0 下一步构建与验收
+
+## 已通过的自动化验收
+- [x] Android Gradle 完整构建、JVM 143 项单元测试。
+- [x] Android 17（API 37）模拟器 8 项测试：0 失败、0 错误、1 项按设计跳过。
+- [x] Android 15（API 35）CameraX 相机专项 1 项通过。
+- [x] AI 前置门槛、正式组合实际生成、一等奖概率面板、开奖数据变化后旧授权失效。
+- [x] 离线 OCR、加密备份/恢复、历史回测、购买记录、网络来源信任流程。
+- [x] APK 签名校验、16 KB APK ZIP 对齐、源码 SHA-256 清单核验。
+
+## 仍需完成的验收
+1. 在 Redmi K80 和其他实体设备上测试冷启动、安装、升级、相机预览/重拍/清除、离线 OCR、5/10/20/30 注生成、历史和备份恢复。
+2. 复核官方开奖端点的持续可用性；核实 500.com、17500.cn 是否来自真正独立的上游，避免把不同域名误当独立数据源。
+3. 扩大真实历史回测窗口，并持续保存开奖前锁定记录；同注数随机对照必须保留。
+4. 完成 Android 6、32 位 ABI、低内存和多厂商兼容测试。
+5. 完成数据库静态加密审查、隐私政策、权限说明、正式生产签名和应用分发合规检查。
+
+## 实体机验收记录模板
+- 设备品牌/型号：
+- Android版本：
+- ABI（32/64位）：
+- 安装/升级结果：
+- 双色球数据更新：
+- 大乐透数据更新：
+- 5/10/20/30注生成：
+- 实际方案概率计算：
+- 模型竞争/挑战审查：
+- 购买记录保存/删除/核奖：
+- 相机预览/拍摄/离线OCR/确认/清除：
+- 备份/恢复：
+- 崩溃或异常日志：
+
+## 规则与概率纪律
+公平随机开奖下，N注不同合法组合的一等奖概率为 N / 全部可能开奖组合数。历史冷热、模型评分或共识不能改变单注理论概率；任何可能的增量价值必须经严格样本外回测、开奖前锁定和同注数随机对照证明。
+""", encoding="utf-8")
+
+(BASE / "docs/RELEASE_BLOCKERS.md").write_text("""# DUAL AI V1.1.0 正式发布前剩余阻塞项
+
+## 已经通过 CI 的项目（不再是构建阻塞）
+- Android Gradle 完整构建和 APK 产出。
+- JVM 143 项单元测试。
+- Android 17（API 37）模拟器 8 项测试：0 失败、0 错误、1 项相机专项按设计跳过。
+- Android 15（API 35）CameraX 相机专项 1 项通过。
+- AI 前置门槛、正式组合生成、开奖证据变化后旧方案失效、备份恢复后清除旧授权。
+- 离线 OCR 流程、加密备份/恢复、历史回测和网络来源信任自动化测试。
+- APK 测试签名校验、16 KB APK ZIP 对齐、源码 SHA-256 清单校验。
+
+## 正式发布仍阻塞
+1. 实体设备验收：尚未在 Redmi K80 等真机验证安装、冷启动、相机、OCR、联网、低内存和升级。
+2. 数据源可靠性：单次测试窗口中官方主源出现 HTTP 403 / 567；需持续验证恢复策略、数据完整性和端点稳定性。
+3. 备用源独立性：500.com 与 17500.cn 可访问，但尚未证明两者拥有真正独立的上游开奖数据链；域名不同不等于来源独立。
+4. 统计证据不足：每种彩票当前初步回测只有 120 期训练历史和 20 个目标期；A-H 与 R 均未命中一等奖或二等奖，当前没有模型优于随机的证据。需扩大滚动窗口并持续做开奖前锁定评估。
+5. Android 6 / 32位 / 低内存：需在真实设备或可信模拟器矩阵中完成性能、ABI、后台限制和数据库迁移测试。
+6. OCR 真机准确率：模拟器验证不代表真实彩票照片识别率；需在多种票面、光照、角度和低端设备上测量，且保留人工确认。
+7. 数据安全：完成数据库静态加密、密钥管理、备份损坏/错误密码/迁移和隐私权限审查。
+8. 生产签名：当前 APK 使用测试/debug 证书，不是正式生产签名。正式发布必须使用由应用所有者保管的私有 keystore，并验证升级签名一致性。
+9. 隐私与分发：完成隐私政策、相机权限说明、数据处理说明及应用商店合规审查。
+
+## 不得宣称的事项
+- 不得宣称模型能够预知开奖号码或保证一等奖。
+- 不得把结构分、冷热号、模型共识或回测命中率称为理论中奖概率。
+- 不得把 20 个目标期的初步回测包装成长期优势证明。
+- 不得把模拟器测试称为 Redmi K80 真机验收。
+""", encoding="utf-8")
+
+(BASE / "docs/RELEASE_CHECKLIST.md").write_text("""# V1.1.0 正式发布验收清单
+
+## 已通过 CI
+- [x] 单注奖级概率与组合计数单元测试。
+- [x] 多注去重后一等奖覆盖率与精确并集测试。
+- [x] 多注任意奖覆盖率算法通过单注对照和多注小样本穷举测试。
+- [x] Android Gradle 完整构建与 143 项 JVM 测试。
+- [x] AI 前置门槛、正式组合生成和旧授权失效保护。
+- [x] 开奖前锁定/严格滚动回测核心逻辑自动化测试。
+- [x] 购买记录、离线 OCR 待确认、加密备份/恢复自动化测试。
+- [x] Android 17 模拟器测试和 Android 15 CameraX 专项测试。
+- [x] 测试 APK 签名、16 KB APK ZIP 对齐和源码 SHA-256 清单核验。
+
+## 发布前仍需人工/长期验收
+- [ ] 官方规则及特别规定状态由独立人员再次复核。
+- [ ] Android 6 目标设备的覆盖计算性能基准，确认不阻塞主线程。
+- [ ] 官方开奖主源与备用源长期可用性、数据完整性和真正独立上游核验。
+- [ ] 扩大真实历史滚动样本外回测，并持续积累开奖前锁定记录。
+- [ ] Redmi K80 及目标品牌/系统/ABI 兼容矩阵真机通过。
+- [ ] 真实彩票照片 OCR 准确率、相机权限拒绝/允许/永久拒绝场景通过。
+- [ ] 数据库静态加密、密钥管理、备份损坏和版本迁移通过安全审查。
+- [ ] 隐私政策、权限最小化、数据处理说明完成。
+- [ ] 生产签名 keystore 由应用所有者安全保管；正式签名和升级链校验通过。
+- [ ] 应用分发渠道合规审查通过。
+""", encoding="utf-8")
+
 print("MANDATORY_AI_PREFLIGHT_GATE_PATCH_OK")
