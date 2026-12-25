@@ -25,7 +25,8 @@ if device_test.exists():
         awaitText("首页")
         ui.onNodeWithText("选号").performClick()
         awaitText("自定义生成")
-        ui.onNodeWithText("自定义生成").performClick()
+        ui.onNode(hasText("自定义生成") and hasClickAction()).performClick()
+        awaitText("按个人条件组合，不使用实验评分。切换页面前请复制需要保留的结果。")
         awaitText("生成方案")
         ui.onNodeWithText("生成方案").performScrollTo().performClick()
         awaitText("一、二等奖联合覆盖")
@@ -39,7 +40,8 @@ if device_test.exists():
         awaitText("首页")
         ui.onNodeWithText("选号").performClick()
         awaitText("自定义生成")
-        ui.onNodeWithText("自定义生成").performClick()
+        ui.onNode(hasText("自定义生成") and hasClickAction()).performClick()
+        awaitText("按个人条件组合，不使用实验评分。切换页面前请复制需要保留的结果。")
         awaitText("生成方案")
         ui.onNodeWithText("生成方案").performScrollTo().performClick()
         awaitText("一、二等奖联合覆盖")
@@ -54,6 +56,26 @@ if device_test.exists():
     updated, count = re.subn(pattern, replacement, source, count=1, flags=re.S)
     if count != 1:
         raise SystemExit("Could not replace the flaky memoryAndRestore instrumentation test.")
+
+    # The original selection smoke test also needs to wait for the BuilderScreen,
+    # otherwise the shared "生成方案" text can match the previous formal-selection page.
+    select_old = """    @Test fun selectAndCapture() {
+        awaitText("选号")
+        ui.onNodeWithText("选号").performClick()
+        awaitText("正式选号")
+        ui.onNodeWithText("自定义生成").performClick()
+        awaitText("生成方案")"""
+    select_new = """    @Test fun selectAndCapture() {
+        awaitText("选号")
+        ui.onNodeWithText("选号").performClick()
+        awaitText("正式选号")
+        ui.onNode(hasText("自定义生成") and hasClickAction()).performClick()
+        awaitText("按个人条件组合，不使用实验评分。切换页面前请复制需要保留的结果。")
+        awaitText("生成方案")"""
+    if select_old not in updated:
+        raise SystemExit("Could not find selectAndCapture BuilderScreen navigation anchor.")
+    updated = updated.replace(select_old, select_new, 1)
+
     device_test.write_text(updated, encoding="utf-8")
     print("Android device test now verifies saved-plan persistence across Activity recreation.")
     if "fun selectionHubTabsOpenCorrectScreens()" not in updated:
