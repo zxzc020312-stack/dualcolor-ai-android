@@ -12,19 +12,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [23]
+        api: [23, 30, 35]
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: dual-ai-v1.0-alpha03-debug-apk
           path: previous
-          run-id: 51766845554
+          run-id: 51771571552
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@v4
         with:
           name: dual-ai-v1.0-alpha03-debug-apk
-          run-id: 51771571552
+          run-id: 51774827290
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Test release on Android API ${{ matrix.api }}
         run: |
