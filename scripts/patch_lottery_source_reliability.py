@@ -167,6 +167,12 @@ reconcile = root / "data/DrawReconciliation.kt"
 unit_tests = Path("dual_source/DUAL_AI_V1.0_Android/app/src/test/java/com/dualai/app/data/DrawReconcilerTest.kt")
 replace_required(
     reconcile,
+    '/** Conflicting issue data is quarantined. A backup-only record needs independent source agreement. */',
+    '/** Conflicting issue data is quarantined. Backup-only records require agreement between distinct operators; upstream independence is not implied. */',
+    "backup-only source provenance"
+)
+replace_required(
+    reconcile,
     '/** Two URLs operated by the same provider count as one source, not two independent confirmations. */',
     '/** Endpoints are grouped by operator for cross-check; different operators do not prove upstream data independence. */',
     "source provenance disclaimer"
@@ -193,8 +199,8 @@ replace_required(
 )
 replace_required(
     reconcile,
-    '                chosen, "已通过\${independentGroups.size}个独立来源组核验"\n',
-    '                chosen, if (hasOfficialPrimary) "官方主源通过期号、日期、号码和摘要校验；备用来源对照另行记录" else "已通过\${providerGroups.size}个不同来源运营方交叉核对；上游独立性尚未验证"\n',
+    '                chosen, "已通过${independentGroups.size}个独立来源组核验"\n',
+    '                chosen, if (hasOfficialPrimary) "官方主源通过期号、日期、号码和摘要校验；备用来源对照另行记录" else "已通过${providerGroups.size}个不同来源运营方交叉核对；上游独立性尚未验证"\n',
     "truthful cross-check detail"
 )
 replace_required(
