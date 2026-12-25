@@ -148,7 +148,6 @@ replace_required(
     "Sporttery diagnostics"
 )
 
-worker = root / "data/DrawSyncWorker.kt"
 replace_required(
     worker,
     '''        val primaryReachable = results.allIndexed { index, report ->
