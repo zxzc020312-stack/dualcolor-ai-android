@@ -41,7 +41,7 @@ long long popcount128(unsigned __int128 value) {
 void generateFrontDraws(int start, int depth, array<int, FRONT_K>& chosen) {
     if (depth == FRONT_K) {
         uint64_t mask = 0;
-        for (int value : chosen) mask |= (1ULL << value);
+        for (int value : chosen) mask |= (1ULL << (value + 1));
         frontDraws.push_back(mask);
         return;
     }
