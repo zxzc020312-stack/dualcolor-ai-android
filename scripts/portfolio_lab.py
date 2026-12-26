@@ -120,6 +120,87 @@ def balanced_ssq_blues(count: int, seed: int = 20261226) -> list[int]:
     return result
 
 
+def random_second_zone(data: dict[str, Any], seed: int) -> dict[str, Any]:
+    """Randomize only the second zone while keeping every first-zone line fixed."""
+    validate_portfolio(data)
+    rng = random.Random(seed)
+    game = data["game"].upper()
+    tickets = [dict(ticket) for ticket in data["tickets"]]
+    if game == "DLT":
+        pairs = list(itertools.combinations(range(1, 13), 2))
+        for ticket in tickets:
+            ticket["back"] = list(rng.choice(pairs))
+    else:
+        for ticket in tickets:
+            ticket["blue"] = rng.randint(1, 16)
+    result = {
+        "game": game,
+        "tickets": tickets,
+        "optimization": {
+            "strategy_version": "random-same-front-0.1",
+            "seed": seed,
+            "preserved_front_combinations": True,
+            "rationale": "随机对照：保持原前区/红球组合不变，只随机分配后区/蓝球。",
+        },
+    }
+    validate_portfolio(result)
+    return result
+
+
+def random_full_portfolio(game: str, count: int, seed: int) -> dict[str, Any]:
+    """Generate a same-count random control with distinct first-zone combinations."""
+    game = game.upper()
+    if game not in RULES or not 1 <= count <= 30:
+        raise ValueError("彩种或注数无效")
+    rng = random.Random(seed)
+    tickets: list[dict[str, Any]] = []
+    used_fronts: set[tuple[int, ...]] = set()
+    while len(tickets) < count:
+        if game == "DLT":
+            front = tuple(sorted(rng.sample(range(1, 36), 5)))
+            if front in used_fronts:
+                continue
+            used_fronts.add(front)
+            back = sorted(rng.sample(range(1, 13), 2))
+            tickets.append({"front": list(front), "back": back})
+        else:
+            red = tuple(sorted(rng.sample(range(1, 34), 6)))
+            if red in used_fronts:
+                continue
+            used_fronts.add(red)
+            tickets.append({"red": list(red), "blue": rng.randint(1, 16)})
+    result = {
+        "game": game,
+        "tickets": tickets,
+        "optimization": {
+            "strategy_version": "random-full-control-0.1",
+            "seed": seed,
+            "preserved_front_combinations": False,
+            "rationale": "完整随机对照：同注数，独立随机生成前区/红球与后区/蓝球。",
+        },
+    }
+    validate_portfolio(result)
+    return result
+
+
+def lock_comparison_set(
+    data: dict[str, Any], issue: str, draw_time: str, seed: int, locked_at: str | None = None
+) -> dict[str, dict[str, Any]]:
+    """Lock raw, balanced, same-front random and full-random controls for one issue."""
+    validate_portfolio(data)
+    game = data["game"].upper()
+    variants = {
+        "model_raw": data,
+        "balanced": optimize_portfolio(data, seed),
+        "same_front_random": random_second_zone(data, seed + 1),
+        "full_random": random_full_portfolio(game, len(data["tickets"]), seed + 2),
+    }
+    return {
+        name: lock_snapshot(portfolio, issue, draw_time, locked_at, variant=name)
+        for name, portfolio in variants.items()
+    }
+
+
 def optimize_portfolio(data: dict[str, Any], seed: int = 20261226) -> dict[str, Any]:
     validate_portfolio(data)
     game = data["game"].upper()
@@ -155,7 +236,7 @@ def optimize_portfolio(data: dict[str, Any], seed: int = 20261226) -> dict[str, 
     return result
 
 
-def lock_snapshot(data: dict[str, Any], issue: str, draw_time: str, locked_at: str | None = None) -> dict[str, Any]:
+def lock_snapshot(data: dict[str, Any], issue: str, draw_time: str, locked_at: str | None = None, variant: str = "model_raw") -> dict[str, Any]:
     validate_portfolio(data)
     locked_at = locked_at or utc_now()
     if parse_time(locked_at) >= parse_time(draw_time):
@@ -166,6 +247,7 @@ def lock_snapshot(data: dict[str, Any], issue: str, draw_time: str, locked_at: s
         "issue": str(issue),
         "rule_version": RULES[data["game"].upper()],
         "strategy_version": data.get("optimization", {}).get("strategy_version", "user-supplied"),
+        "variant": variant,
         "locked_at": locked_at,
         "scheduled_draw_time": draw_time,
         "ticket_count": len(data["tickets"]),
@@ -241,6 +323,8 @@ def grade_snapshot(snapshot: dict[str, Any], draw: dict[str, Any]) -> dict[str, 
         "forecast_hash": snapshot["snapshot_sha256"],
         "game": game,
         "issue": snapshot["issue"],
+        "variant": snapshot.get("variant", "model_raw"),
+        "strategy_version": snapshot.get("strategy_version", "user-supplied"),
         "draw_time": draw["draw_time"],
         "ticket_count": snapshot["ticket_count"],
         "prize_tier_by_ticket": prizes,
@@ -269,6 +353,14 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         "real_betting_recommendation": "PAUSE" if net is not None and net < 0 else "NO_REAL_BETTING_DURING_PAPER_TEST",
         "note": "纸面模拟收益不等于真实盈利；只要有一期奖金未核实，就不计算累计净收益。",
     }
+
+
+
+def summarize_by_variant(results: list[dict[str, Any]]) -> dict[str, Any]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in results:
+        grouped.setdefault(item.get("variant", "model_raw"), []).append(item)
+    return {name: summarize_results(items) for name, items in sorted(grouped.items())}
 
 
 def read_json(path: str) -> dict[str, Any]:
@@ -346,8 +438,17 @@ def main() -> int:
     grade.add_argument("snapshot")
     grade.add_argument("draw")
     grade.add_argument("output")
-    summary = sub.add_parser("summary", help="汇总20期纸面模拟盈亏")
+    summary = sub.add_parser("summary", help="汇总20期单一策略纸面模拟盈亏")
     summary.add_argument("results", nargs="+")
+    compare_lock = sub.add_parser("compare-lock", help="为同一期锁定原模型、均衡、同前区随机和完整随机四套方案")
+    compare_lock.add_argument("input")
+    compare_lock.add_argument("output")
+    compare_lock.add_argument("--issue", required=True)
+    compare_lock.add_argument("--draw-time", required=True)
+    compare_lock.add_argument("--seed", type=int, default=20261226)
+    compare_lock.add_argument("--locked-at")
+    compare_summary = sub.add_parser("compare-summary", help="按策略汇总多期纸面模拟盈亏")
+    compare_summary.add_argument("results", nargs="+")
     sub.add_parser("self-test", help="运行规则、均衡与快照回归测试")
     args = parser.parse_args()
 
@@ -362,6 +463,14 @@ def main() -> int:
         write_json(args.output, result)
     elif args.command == "summary":
         result = summarize_results([read_json(path) for path in args.results])
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif args.command == "compare-lock":
+        result = lock_comparison_set(
+            read_json(args.input), args.issue, args.draw_time, args.seed, args.locked_at
+        )
+        write_json(args.output, result)
+    elif args.command == "compare-summary":
+        result = summarize_by_variant([read_json(path) for path in args.results])
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         self_test()
