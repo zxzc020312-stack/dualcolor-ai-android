@@ -53,6 +53,37 @@ class PortfolioLabTests(unittest.TestCase):
         self.assertEqual(summary["virtual_net_cny"], -35)
         self.assertEqual(summary["real_betting_recommendation"], "PAUSE")
 
+
+    def test_four_way_same_issue_comparison_lock(self):
+        portfolio = {"game":"DLT","tickets":[
+            {"front":[1,2,3,4,5],"back":[1,2]},
+            {"front":[6,7,8,9,10],"back":[1,3]},
+        ]}
+        snapshots = lab.lock_comparison_set(
+            portfolio, "TEST002", "2030-01-01T21:00:00+08:00", 20261228,
+            "2030-01-01T20:00:00+08:00"
+        )
+        self.assertEqual(set(snapshots), {"model_raw","balanced","same_front_random","full_random"})
+        self.assertEqual(len({s["snapshot_sha256"] for s in snapshots.values()}), 4)
+        for snapshot in snapshots.values():
+            lab.verify_snapshot(snapshot)
+            self.assertEqual(snapshot["issue"], "TEST002")
+            self.assertEqual(snapshot["ticket_count"], 2)
+        original_fronts = [t["front"] for t in snapshots["model_raw"]["tickets"]]
+        for variant in ("balanced","same_front_random"):
+            self.assertEqual([t["front"] for t in snapshots[variant]["tickets"]], original_fronts)
+
+    def test_strategy_comparison_summary_groups_separately(self):
+        results = [
+            {"variant":"balanced","virtual_cost_cny":20,"total_payout_cny":5},
+            {"variant":"balanced","virtual_cost_cny":20,"total_payout_cny":0},
+            {"variant":"model_raw","virtual_cost_cny":20,"total_payout_cny":10},
+        ]
+        summary = lab.summarize_by_variant(results)
+        self.assertEqual(summary["balanced"]["virtual_net_cny"], -35)
+        self.assertEqual(summary["balanced"]["real_betting_recommendation"], "PAUSE")
+        self.assertEqual(summary["model_raw"]["virtual_net_cny"], -10)
+
     def test_snapshot_is_immutable_and_time_ordered(self):
         portfolio = {"game":"SSQ","tickets":[{"red":[1,2,3,4,5,6],"blue":1}]}
         snapshot = lab.lock_snapshot(portfolio,"TEST","2030-01-01T21:00:00+08:00","2030-01-01T20:00:00+08:00")
