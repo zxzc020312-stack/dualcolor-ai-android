@@ -32,6 +32,27 @@ class PortfolioLabTests(unittest.TestCase):
         self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,4,5,8],1), 3)
         self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,7,8,9],2,True), 7)
 
+
+    def test_twenty_draw_paper_ledger_never_claims_profit_with_missing_payout(self):
+        results = [
+            {"virtual_cost_cny": 20, "total_payout_cny": 0},
+            {"virtual_cost_cny": 20, "total_payout_cny": None},
+        ]
+        summary = lab.summarize_results(results)
+        self.assertEqual(summary["graded_draws"], 2)
+        self.assertEqual(summary["virtual_cost_cny"], 40)
+        self.assertIsNone(summary["virtual_net_cny"])
+        self.assertEqual(summary["real_betting_recommendation"], "NO_REAL_BETTING_DURING_PAPER_TEST")
+
+    def test_negative_paper_net_pauses_real_betting(self):
+        results = [
+            {"virtual_cost_cny": 20, "total_payout_cny": 0},
+            {"virtual_cost_cny": 20, "total_payout_cny": 5},
+        ]
+        summary = lab.summarize_results(results)
+        self.assertEqual(summary["virtual_net_cny"], -35)
+        self.assertEqual(summary["real_betting_recommendation"], "PAUSE")
+
     def test_snapshot_is_immutable_and_time_ordered(self):
         portfolio = {"game":"SSQ","tickets":[{"red":[1,2,3,4,5,6],"blue":1}]}
         snapshot = lab.lock_snapshot(portfolio,"TEST","2030-01-01T21:00:00+08:00","2030-01-01T20:00:00+08:00")
