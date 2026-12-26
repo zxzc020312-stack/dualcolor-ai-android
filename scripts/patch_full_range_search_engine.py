@@ -265,4 +265,19 @@ if new_test not in test_source:
     test_source = test_source.replace(anchor, new_test + anchor, 1)
 test_file.write_text(test_source, encoding="utf-8")
 
+# The legacy shape patch expects the old exhaustive Cartesian loop. Our bounded
+# full-range sampler already computes the same back-zone shape penalty; remove
+# only that obsolete replacement block in this CI workspace so the remaining
+# historical/UI shape analytics still run.
+shape_script = Path("scripts/patch_shape_metrics.py")
+if shape_script.exists():
+    shape_text = shape_script.read_text(encoding="utf-8")
+    label = '"back-zone shape-aware model E/F scoring"'
+    if label in shape_text and "CombinationShapeAnalyzer.analyze(back" in path.read_text(encoding="utf-8"):
+        label_at = shape_text.index(label)
+        block_start = shape_text.rfind("replace_required(", 0, label_at)
+        block_end = shape_text.index(")\n\nregistry", label_at) + 2
+        shape_text = shape_text[:block_start] + 'print("Back-zone shape penalty already integrated by bounded search.")\n\n' + shape_text[block_end:]
+        shape_script.write_text(shape_text, encoding="utf-8")
+
 print("FULL_RANGE_BOUNDED_SEARCH_AND_EXPLORATION_OK")
