@@ -1,4 +1,4 @@
-name: DUAL AI V1.1.4 Android Build
+name: DUAL AI V1.1.5 Android Build
 
 on:
   push:
@@ -12,6 +12,7 @@ on:
       - "scripts/patch_missing_v1_features.py"
       - "scripts/patch_lottery_source_reliability.py"
       - "scripts/patch_zone_strategy.py"
+      - "scripts/patch_full_range_candidate_policy.py"
       - "scripts/patch_shape_metrics.py"
       - "scripts/patch_android_test_compat.py"
       - "scripts/patch_android17_camera_fallback.py"
@@ -110,6 +111,8 @@ jobs:
 
       - name: Integrate DLT seven-zone research strategy and ticket-count pool sizing
         run: python3 scripts/patch_zone_strategy.py
+      - name: Enforce full-range candidate retention and test no hard-kill policy
+        run: python3 scripts/patch_full_range_candidate_policy.py
 
       - name: Integrate combination shape analytics for both lottery zones
         run: python3 scripts/patch_shape_metrics.py
@@ -143,8 +146,8 @@ jobs:
 
       - name: Package complete patched Android source
         run: |
-          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.4.md <<'EOF'
-          # DUAL AI V1.1.4 Android Source
+          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.5.md <<'EOF'
+          # DUAL AI V1.1.5 Android Source
 
           Manual selections, builder drafts and generated tickets are stored per game. Stale plans are for review only. Top prize counts are checked independently by exhaustive back draw enumeration.
 
@@ -173,7 +176,7 @@ jobs:
           cd dual_source/DUAL_AI_V1.0_Android
           find . -type f ! -name 'MANIFEST.sha256' ! -path '*/build/*' ! -path '*/.gradle/*' ! -path '*/.idea/*' -print0 | sort -z | xargs -0 sha256sum > MANIFEST.sha256
           cd ..
-          zip -qr ../DUAL_AI_V1.1.4_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
+          zip -qr ../DUAL_AI_V1.1.5_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
 
 
       - name: Export patched source audit bundle
@@ -182,7 +185,7 @@ jobs:
       - name: Upload patched source audit bundle
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.4-source-audit
+          name: dual-ai-v1.1.5-source-audit
           path: dual_source/dual-ai-source-audit.zip
           if-no-files-found: error
           retention-days: 14
@@ -232,12 +235,12 @@ jobs:
       - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.4-alpha03-apk
+          name: dual-ai-v1.1.5-alpha03-apk
           path: |
             dual_source/DUAL_AI_V1.0_Android/replay/*.jar
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/*
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
-            DUAL_AI_V1.1.4_Android_Source.zip
+            DUAL_AI_V1.1.5_Android_Source.zip
             dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
           if-no-files-found: error
           retention-days: 14
@@ -325,7 +328,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.4-android17-test-results
+          name: dual-ai-v1.1.5-android17-test-results
           path: |
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/android17-test-results/**
             dual_source/DUAL_AI_V1.0_Android/app/build/reports/android17-tests/**
