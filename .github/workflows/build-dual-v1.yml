@@ -1,9 +1,10 @@
-name: DUAL AI V1.1.5 Android Build
+name: DUAL AI V1.1.6 Android Build
 
 on:
   push:
     branches: ["dual-v1.0-rebuild", "fix/retain-numbers-odds-v1.1.3"]
     paths:
+      - "scripts/full-range-116.patch"
       - "scripts/retain-numbers-and-prizes.patch"
       - "DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip"
       - "BUILD_DUAL_V1.md"
@@ -153,10 +154,15 @@ jobs:
       - name: Set complete full-range build version
         run: python3 scripts/patch_release_version_1_1_5.py
 
+      - name: Apply 1.1.6 bounded portfolio search, issue isolation and refresh tests
+        run: git apply --directory=dual_source/DUAL_AI_V1.0_Android scripts/full-range-116.patch
+
       - name: Package complete patched Android source
         run: |
-          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.5.md <<'EOF'
-          # DUAL AI V1.1.5 Android Source
+          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.6.md <<'EOF'
+          # DUAL AI V1.1.6 Android Source
+
+          The 1.1.6 release uses a score-independent exploration reserve and compares exact, greedy, local and evolutionary portfolios by unique first prize outcomes, joint top-tier coverage and then diversity. The A-H/R review is reproducible and does not change theoretical odds. Normal refresh requests 20 results and rechecks newly discovered gaps within the same sync.
 
           Manual selections, builder drafts and generated tickets are stored per game. Stale plans are for review only. Top prize counts are checked independently by exhaustive back draw enumeration.
 
@@ -185,7 +191,7 @@ jobs:
           cd dual_source/DUAL_AI_V1.0_Android
           find . -type f ! -name 'MANIFEST.sha256' ! -path '*/build/*' ! -path '*/.gradle/*' ! -path '*/.idea/*' -print0 | sort -z | xargs -0 sha256sum > MANIFEST.sha256
           cd ..
-          zip -qr ../DUAL_AI_V1.1.5_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
+          zip -qr ../DUAL_AI_V1.1.6_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
 
 
       - name: Export patched source audit bundle
@@ -194,7 +200,7 @@ jobs:
       - name: Upload patched source audit bundle
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.5-source-audit
+          name: dual-ai-v1.1.6-source-audit
           path: dual_source/dual-ai-source-audit.zip
           if-no-files-found: error
           retention-days: 14
@@ -207,7 +213,7 @@ jobs:
         working-directory: dual_source/DUAL_AI_V1.0_Android
         run: |
           mkdir -p replay
-          jar cf replay/engine.jar -C app/build/tmp/kotlin-classes/debug com/dualai/app/domain -C app/build/tmp/kotlin-classes/debug com/dualai/app/data/local -C app/build/tmp/kotlin-classes/debugUnitTest com/dualai/app/domain/engine
+          jar cf replay/engine.jar -C app/build/tmp/kotlin-classes/debug com/dualai/app/domain -C app/build/tmp/kotlin-classes/debug com/dualai/app/data -C app/build/tmp/kotlin-classes/debugUnitTest com/dualai/app/domain/engine
           cp "$(find "$HOME/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib" -name 'kotlin-stdlib-[0-9]*.jar' | sort -V | tail -1)" replay/kotlin.jar
       - name: Build universal debug APK
         working-directory: dual_source/DUAL_AI_V1.0_Android
@@ -241,15 +247,17 @@ jobs:
           java -jar "$APK_DIR/apksigner.jar" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$APK_DIR/app-release.apk" "$APK_DIR/app-release-unsigned.apk"
           java -jar "$APK_DIR/apksigner.jar" verify --print-certs "$APK_DIR/app-release.apk"
           test -s "$APK_DIR/app-release.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$APK_DIR/app-release.apk"
+          sha256sum "$APK_DIR/app-release.apk"
       - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.5-alpha03-apk
+          name: dual-ai-v1.1.6-alpha03-apk
           path: |
             dual_source/DUAL_AI_V1.0_Android/replay/*.jar
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/*
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
-            DUAL_AI_V1.1.5_Android_Source.zip
+            DUAL_AI_V1.1.6_Android_Source.zip
             dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
           if-no-files-found: error
           retention-days: 14
@@ -304,8 +312,7 @@ jobs:
           cp -a app/build/outputs/androidTest-results/. app/build/outputs/android17-test-results/
           if [ -d app/build/reports/androidTests ]; then cp -a app/build/reports/androidTests/. app/build/reports/android17-tests/; fi
           adb logcat -d -s DualSource:I | tail -12
-          java -jar app/build/outputs/apk/release/apksigner.jar sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --out /tmp/smoke.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          adb install /tmp/smoke.apk
+          adb install app/build/outputs/apk/release/app-release.apk
           adb logcat -c
           adb shell am start -W -n com.dualai.app/.MainActivity
           sleep 12
@@ -337,7 +344,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.5-android17-test-results
+          name: dual-ai-v1.1.6-android17-test-results
           path: |
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/android17-test-results/**
             dual_source/DUAL_AI_V1.0_Android/app/build/reports/android17-tests/**
