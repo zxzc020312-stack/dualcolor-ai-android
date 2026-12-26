@@ -1,9 +1,10 @@
-name: DUAL AI V1.1.7 Android Build
+name: DUAL AI V1.1.8 Android Build
 
 on:
   push:
     branches: ["dual-v1.0-rebuild", "fix/retain-numbers-odds-v1.1.3"]
     paths:
+      - "scripts/issue-118.patch"
       - "scripts/any-prize-117.patch"
       - "scripts/full-range-116.patch"
       - "scripts/retain-numbers-and-prizes.patch"
@@ -46,7 +47,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: dual-v1-117-build-${{ github.ref }}
+  group: dual-v1-118-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -161,12 +162,15 @@ jobs:
       - name: Protect the top tiers and maximize exact any-prize coverage among bounded candidates
         run: git apply --directory=dual_source/DUAL_AI_V1.0_Android scripts/any-prize-117.patch
 
+      - name: Include same-draw purchases in formal portfolio deduplication and exact coverage
+        run: git apply --directory=dual_source/DUAL_AI_V1.0_Android scripts/issue-118.patch
+
       - name: Package complete patched Android source
         run: |
-          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.7.md <<'EOF'
-          # DUAL AI V1.1.7 Android Source
+          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.8.md <<'EOF'
+          # DUAL AI V1.1.8 Android Source
 
-          The 1.1.7 release compares exact any-prize counts after protecting first and second tier counts and union. A higher chance of one small award does not imply positive returns. It uses a score-independent exploration reserve and compares exact, greedy, local and evolutionary portfolios by unique first prize outcomes, joint top-tier coverage and then diversity. The A-H/R review is reproducible and does not change theoretical odds. Normal refresh requests 20 results and rechecks newly discovered gaps within the same sync.
+          Formal generation checks the local purchase ledger for matching game and issue, excludes existing lines and measures the combined portfolio. The 1.1.8 release compares exact any-prize counts after protecting first and second tier counts and union. A higher chance of one small award does not imply positive returns. It uses a score-independent exploration reserve and compares exact, greedy, local and evolutionary portfolios by unique first prize outcomes, joint top-tier coverage and then diversity. The A-H/R review is reproducible and does not change theoretical odds. Normal refresh requests 20 results and rechecks newly discovered gaps within the same sync.
 
           Manual selections, builder drafts and generated tickets are stored per game. Stale plans are for review only. Top prize counts are checked independently by exhaustive back draw enumeration.
 
@@ -195,7 +199,7 @@ jobs:
           cd dual_source/DUAL_AI_V1.0_Android
           find . -type f ! -name 'MANIFEST.sha256' ! -path '*/build/*' ! -path '*/.gradle/*' ! -path '*/.idea/*' -print0 | sort -z | xargs -0 sha256sum > MANIFEST.sha256
           cd ..
-          zip -qr ../DUAL_AI_V1.1.7_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
+          zip -qr ../DUAL_AI_V1.1.8_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
 
 
       - name: Export patched source audit bundle
@@ -204,7 +208,7 @@ jobs:
       - name: Upload patched source audit bundle
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.7-source-audit
+          name: dual-ai-v1.1.8-source-audit
           path: dual_source/dual-ai-source-audit.zip
           if-no-files-found: error
           retention-days: 14
@@ -256,12 +260,12 @@ jobs:
       - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.7-alpha03-apk
+          name: dual-ai-v1.1.8-alpha03-apk
           path: |
             dual_source/DUAL_AI_V1.0_Android/replay/*.jar
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/*
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
-            DUAL_AI_V1.1.7_Android_Source.zip
+            DUAL_AI_V1.1.8_Android_Source.zip
             dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
           if-no-files-found: error
           retention-days: 14
@@ -348,7 +352,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dual-ai-v1.1.7-android17-test-results
+          name: dual-ai-v1.1.8-android17-test-results
           path: |
             dual_source/DUAL_AI_V1.0_Android/app/build/outputs/android17-test-results/**
             dual_source/DUAL_AI_V1.0_Android/app/build/reports/android17-tests/**
