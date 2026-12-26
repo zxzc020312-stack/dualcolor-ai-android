@@ -14,7 +14,7 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
 engine = MAIN / "domain/engine/ModelCompetitionEngine.kt"
 source = engine.read_text(encoding="utf-8")
 if "import kotlin.random.Random" not in source:
-    source = source.replace("import kotlin.math.abs", "import kotlin.math.abs\\nimport kotlin.random.Random", 1)
+    source = source.replace("import kotlin.math.abs", "import kotlin.math.abs\nimport kotlin.random.Random", 1)
 source = source.replace(
     '            val backPool = candidatePool(scores.back, BACK_POOL_LIMIT, constraints.fixedBack, constraints.excludedBack, game.backPickCount)\\n',
     '',
