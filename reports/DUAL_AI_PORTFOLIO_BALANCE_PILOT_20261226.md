@@ -63,6 +63,6 @@
 ## 可复现代码
 
 - `scripts/coverage_exact_dlt.cpp`：大乐透全开奖空间精确奖级覆盖。
-- `scripts/coverage_exact_ssq.cpp`：双色球全开奖空间精确奖级覆盖（标准六奖级；特别福运奖需按奖池规则单独启用）。
+- `scripts/coverage_exact_ssq.cpp`：双色球全开奖空间精确奖级覆盖；奖池达到官方触发条件时，可用 `--special-fuyun` 单独计算福运奖覆盖。官方规则规定奖池资金高于15亿元时执行特别规定，开奖后低于3亿元时停止。
 - `scripts/portfolio_lab.py`：均衡组合生成、开奖前锁定、哈希核验、开奖后核奖和纸面盈亏汇总。
 - `.github/workflows/coverage-research.yml`：自动编译和回归测试。
