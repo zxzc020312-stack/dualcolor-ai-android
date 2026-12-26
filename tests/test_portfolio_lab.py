@@ -29,7 +29,7 @@ class PortfolioLabTests(unittest.TestCase):
         self.assertEqual(lab.dlt_prize([1,2,3,4,5],[1,2],[1,2,3,6,7],[1,2]), 5)
         self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,4,5,6],1), 1)
         self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,4,5,6],2), 2)
-        self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,4,7,8],1), 3)
+        self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,4,5,8],1), 3)
         self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,7,8,9],2,True), 7)
 
     def test_snapshot_is_immutable_and_time_ordered(self):
