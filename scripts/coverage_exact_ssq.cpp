@@ -159,7 +159,7 @@ void selfTest() {
     for (int value = 1; value <= 6; ++value) redMask |= (1ULL << value);
     const vector<Ticket> one{{redMask, 0}};
     const auto standard = exactCoverage(one, false);
-    const array<long long, 6> expected{1, 16, 178, 7873, 142740, 1188988};
+    const array<long long, 6> expected{1, 16, 178, 7873, 145348, 1188988};
     if (standard.standardTiers != expected ||
         standard.anyPrizeIncludingFuyun != standard.standardTiers[5]) {
         throw runtime_error("SSQ standard prize-tier self-test failed");
