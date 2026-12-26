@@ -47,7 +47,7 @@ def _validate_unique_fronts(game: str, tickets: list[dict[str, Any]]) -> None:
     key = "front" if game == "DLT" else "red"
     fronts = [tuple(sorted(ticket[key])) for ticket in tickets]
     if len(fronts) != len(set(fronts)):
-        raise ValueError("前区/红球组合存在重复；先去重，否则会浪费一等奖、二等奖覆盖名额。")
+        raise ValueError("前区/红球组合存在重复；重复会压缩二等奖覆盖上限。请先生成不同的前区/红球组合，并确保完整投注不重复。")
 
 
 def validate_portfolio(data: dict[str, Any]) -> None:
@@ -256,17 +256,18 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
     if not results:
         raise ValueError("至少需要一条已核奖记录")
     complete = [item for item in results if item.get("total_payout_cny") is not None]
-    total_cost = sum(item["virtual_cost_cny"] for item in complete)
+    total_cost = sum(item["virtual_cost_cny"] for item in results)
     total_payout = sum(item["total_payout_cny"] for item in complete)
-    net = total_payout - total_cost
+    all_payouts_known = len(complete) == len(results)
+    net = total_payout - total_cost if all_payouts_known else None
     return {
         "graded_draws": len(results),
         "draws_with_official_payout": len(complete),
         "virtual_cost_cny": total_cost,
-        "total_payout_cny": total_payout,
+        "total_payout_cny": total_payout if all_payouts_known else None,
         "virtual_net_cny": net,
-        "real_betting_recommendation": "PAUSE" if net < 0 else "NO_REAL_BETTING_DURING_PAPER_TEST",
-        "note": "纸面模拟收益不等于真实盈利；未录入官方奖金时不计算净收益。",
+        "real_betting_recommendation": "PAUSE" if net is not None and net < 0 else "NO_REAL_BETTING_DURING_PAPER_TEST",
+        "note": "纸面模拟收益不等于真实盈利；只要有一期奖金未核实，就不计算累计净收益。",
     }
 
 
