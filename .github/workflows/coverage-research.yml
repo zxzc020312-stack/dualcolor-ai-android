@@ -1,0 +1,23 @@
+name: DUAL AI Exact Coverage Research
+
+on:
+  push:
+    branches: ["dual-v1.0-rebuild"]
+    paths:
+      - "scripts/coverage_exact_dlt.cpp"
+      - ".github/workflows/coverage-research.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exact-dlt-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile exact DLT coverage engine
+        run: g++ -O3 -std=c++17 -Wall -Wextra -Werror scripts/coverage_exact_dlt.cpp -o coverage_exact_dlt
+      - name: Verify complete outcome space and prize tiers
+        run: ./coverage_exact_dlt --self-test
