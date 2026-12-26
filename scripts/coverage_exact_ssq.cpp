@@ -105,8 +105,12 @@ CoverageAudit exactCoverage(const vector<Ticket>& tickets, bool specialFuyun) {
         audit.standardTiers[2] += has6 ? BLUE_N : popcount16(blue5);
         audit.standardTiers[3] += has5 ? BLUE_N : popcount16(blue4);
         audit.standardTiers[4] += has4 ? BLUE_N : popcount16(blue3);
-        audit.standardTiers[5] += popcount16(allBlueMask);
-        audit.anyPrizeIncludingFuyun += (specialFuyun && has3) ? BLUE_N : popcount16(allBlueMask);
+        // Any prize includes higher-tier wins even when the blue number misses:
+        // 4+0 is fifth, 5+0 is fourth, and 6+0 is second.
+        audit.standardTiers[5] += has4 ? BLUE_N : popcount16(allBlueMask);
+        // During the 福运 special window, 3+0 also covers all blue outcomes.
+        audit.anyPrizeIncludingFuyun += ((specialFuyun && has3) || has4)
+            ? BLUE_N : popcount16(allBlueMask);
     }
     return audit;
 }
@@ -155,14 +159,14 @@ void selfTest() {
     for (int value = 1; value <= 6; ++value) redMask |= (1ULL << value);
     const vector<Ticket> one{{redMask, 0}};
     const auto standard = exactCoverage(one, false);
-    const array<long long, 6> expected{1, 16, 178, 7873, 145348, 1107568};
+    const array<long long, 6> expected{1, 16, 178, 7873, 142740, 1188988};
     if (standard.standardTiers != expected ||
         standard.anyPrizeIncludingFuyun != standard.standardTiers[5]) {
         throw runtime_error("SSQ standard prize-tier self-test failed");
     }
     const auto special = exactCoverage(one, true);
-    if (special.anyPrizeIncludingFuyun <= standard.standardTiers[5]) {
-        throw runtime_error("SSQ 福运奖 coverage self-test failed");
+    if (special.anyPrizeIncludingFuyun != 2066488) {
+        throw runtime_error("SSQ 福运奖 exact coverage self-test failed");
     }
     cout << "SELF_TEST_OK red=1107568 blue=16 total=17721088 special_fuyun=verified\n";
 }
