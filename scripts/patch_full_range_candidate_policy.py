@@ -204,16 +204,6 @@ class FullRangeCandidatePolicyTest {
 }
 ''', encoding="utf-8")
 
-# Advance app version after the existing V1.1.4 transparency patch.
-version = PROJECT / "app/build.gradle.kts"
-v = version.read_text(encoding="utf-8")
-if 'versionCode = 15\n        versionName = "1.1.4"' in v:
-    v = v.replace('versionCode = 15\n        versionName = "1.1.4"',
-                  'versionCode = 16\n        versionName = "1.1.5"', 1)
-elif 'versionCode = 16\n        versionName = "1.1.5"' not in v:
-    raise SystemExit("unexpected app version; expected 1.1.4")
-version.write_text(v, encoding="utf-8")
-
 # Temporary, bounded source diagnostics for the next build log: inspect exact sync
 # coordinator and model search implementation before changing network concurrency.
 for relative in [
