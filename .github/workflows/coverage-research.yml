@@ -6,6 +6,8 @@ on:
     paths:
       - "scripts/coverage_exact_dlt.cpp"
       - "scripts/coverage_exact_ssq.cpp"
+      - "scripts/portfolio_lab.py"
+      - "tests/test_portfolio_lab.py"
       - ".github/workflows/coverage-research.yml"
   workflow_dispatch:
 
@@ -26,3 +28,7 @@ jobs:
         run: g++ -O3 -std=c++17 -Wall -Wextra -Werror scripts/coverage_exact_ssq.cpp -o coverage_exact_ssq
       - name: Verify SSQ outcome space and prize tiers
         run: ./coverage_exact_ssq --self-test
+      - name: Run portfolio optimizer and immutable-ledger tests
+        run: python3 -m unittest discover -s tests -p "test_portfolio_lab.py" -v
+      - name: Run portfolio lab self-test
+        run: python3 scripts/portfolio_lab.py self-test
