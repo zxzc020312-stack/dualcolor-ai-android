@@ -18,6 +18,11 @@ constexpr long long RED_TOTAL = 1107568;
 constexpr long long OUTCOME_TOTAL = RED_TOTAL * BLUE_N;
 
 struct Ticket { uint64_t redMask = 0; int blue = -1; };
+struct CoverageAudit {
+    array<long long, 6> standardTiers{};
+    long long anyPrizeIncludingFuyun = 0;
+};
+
 vector<uint64_t> redDraws;
 
 long long popcount16(uint16_t value) { return __builtin_popcount(static_cast<unsigned>(value)); }
@@ -74,52 +79,59 @@ vector<Ticket> readPortfolio(istream& input) {
     return tickets;
 }
 
-// Exact union coverage for the six standard SSQ prize tiers:
+// Exact union coverage for standard SSQ tiers:
 // 1:6+1; 2:6+0; 3:5+1; 4:5+0 or 4+1;
 // 5:4+0 or 3+1; 6:any blue hit.
-// Special promotional awards are excluded unless separately versioned.
-array<long long, 6> exactCoverage(const vector<Ticket>& tickets) {
-    array<long long, 6> covered{};
+// During the special rule window, a ticket with >=3 red hits also wins 福运奖.
+// The special rule is enabled only when the official jackpot condition is active.
+CoverageAudit exactCoverage(const vector<Ticket>& tickets, bool specialFuyun) {
+    CoverageAudit audit{};
     uint16_t allBlueMask = 0;
     for (const Ticket& ticket : tickets) allBlueMask |= static_cast<uint16_t>(1U << ticket.blue);
 
     for (uint64_t drawRed : redDraws) {
         uint16_t blue6 = 0, blue5 = 0, blue4 = 0, blue3 = 0;
-        bool has6 = false, has5 = false, has4 = false;
+        bool has6 = false, has5 = false, has4 = false, has3 = false;
         for (const Ticket& ticket : tickets) {
             const int hits = __builtin_popcountll(drawRed & ticket.redMask);
             const uint16_t bit = static_cast<uint16_t>(1U << ticket.blue);
             if (hits >= 6) { blue6 |= bit; has6 = true; }
             if (hits >= 5) { blue5 |= bit; has5 = true; }
             if (hits >= 4) { blue4 |= bit; has4 = true; }
-            if (hits >= 3) blue3 |= bit;
+            if (hits >= 3) { blue3 |= bit; has3 = true; }
         }
-        covered[0] += popcount16(blue6);
-        covered[1] += has6 ? BLUE_N : 0;
-        covered[2] += has6 ? BLUE_N : popcount16(blue5);
-        covered[3] += has5 ? BLUE_N : popcount16(blue4);
-        covered[4] += has4 ? BLUE_N : popcount16(blue3);
-        covered[5] += popcount16(allBlueMask);
+        audit.standardTiers[0] += popcount16(blue6);
+        audit.standardTiers[1] += has6 ? BLUE_N : 0;
+        audit.standardTiers[2] += has6 ? BLUE_N : popcount16(blue5);
+        audit.standardTiers[3] += has5 ? BLUE_N : popcount16(blue4);
+        audit.standardTiers[4] += has4 ? BLUE_N : popcount16(blue3);
+        audit.standardTiers[5] += popcount16(allBlueMask);
+        audit.anyPrizeIncludingFuyun += (specialFuyun && has3) ? BLUE_N : popcount16(allBlueMask);
     }
-    return covered;
+    return audit;
 }
 
-void printCoverage(const vector<Ticket>& tickets) {
-    const auto coverage = exactCoverage(tickets);
+void printCoverage(const vector<Ticket>& tickets, bool specialFuyun) {
+    const auto audit = exactCoverage(tickets, specialFuyun);
     cout << "Tickets: " << tickets.size() << "\n";
     cout << "Complete outcome space: " << OUTCOME_TOTAL << "\n";
     for (int tier = 0; tier < 6; ++tier) {
-        const double pct = 100.0 * coverage[tier] / OUTCOME_TOTAL;
-        const double odds = coverage[tier] == 0
-            ? 0.0 : static_cast<double>(OUTCOME_TOTAL) / coverage[tier];
-        cout << "At least prize " << (tier + 1) << ": "
-             << coverage[tier] << "/" << OUTCOME_TOTAL
+        const double pct = 100.0 * audit.standardTiers[tier] / OUTCOME_TOTAL;
+        const double odds = audit.standardTiers[tier] == 0
+            ? 0.0 : static_cast<double>(OUTCOME_TOTAL) / audit.standardTiers[tier];
+        cout << "At least standard prize " << (tier + 1) << ": "
+             << audit.standardTiers[tier] << "/" << OUTCOME_TOTAL
              << " (" << fixed << setprecision(8) << pct << "%)";
         if (odds > 0) cout << ", 1 in " << setprecision(2) << odds;
         cout << "\n";
     }
+    if (specialFuyun) {
+        const double pct = 100.0 * audit.anyPrizeIncludingFuyun / OUTCOME_TOTAL;
+        cout << "Any prize including 福运奖: " << audit.anyPrizeIncludingFuyun
+             << "/" << OUTCOME_TOTAL << " (" << fixed << setprecision(8) << pct << "%)\n";
+    }
     cout << "Exact second-prize outcomes (excluding first): "
-         << (coverage[1] - coverage[0]) << "\n";
+         << (audit.standardTiers[1] - audit.standardTiers[0]) << "\n";
     unordered_set<uint64_t> uniqueReds;
     unordered_set<string> uniqueTickets;
     for (const Ticket& ticket : tickets) {
@@ -142,31 +154,43 @@ void selfTest() {
     uint64_t redMask = 0;
     for (int value = 1; value <= 6; ++value) redMask |= (1ULL << value);
     const vector<Ticket> one{{redMask, 0}};
-    const auto c = exactCoverage(one);
+    const auto standard = exactCoverage(one, false);
     const array<long long, 6> expected{1, 16, 178, 7873, 145348, 1107568};
-    if (c != expected) {
-        cerr << "ACTUAL";
-        for (long long value : c) cerr << " " << value;
-        cerr << "\n";
-        throw runtime_error("SSQ prize-tier self-test failed");
+    if (standard.standardTiers != expected ||
+        standard.anyPrizeIncludingFuyun != standard.standardTiers[5]) {
+        throw runtime_error("SSQ standard prize-tier self-test failed");
     }
-    cout << "SELF_TEST_OK red=1107568 blue=16 total=17721088\n";
+    const auto special = exactCoverage(one, true);
+    if (special.anyPrizeIncludingFuyun <= standard.standardTiers[5]) {
+        throw runtime_error("SSQ 福运奖 coverage self-test failed");
+    }
+    cout << "SELF_TEST_OK red=1107568 blue=16 total=17721088 special_fuyun=verified\n";
 }
 } // namespace
 
 int main(int argc, char** argv) {
     try {
         initializeUniverse();
-        if (argc > 1 && string(argv[1]) == "--self-test") {
+        bool specialFuyun = false;
+        bool selfTestMode = false;
+        for (int i = 1; i < argc; ++i) {
+            const string arg = argv[i];
+            if (arg == "--self-test") selfTestMode = true;
+            else if (arg == "--special-fuyun") specialFuyun = true;
+            else if (arg == "--help") {
+                cout << "Usage: coverage_exact_ssq [--self-test] [--special-fuyun] < portfolio.txt\n"
+                     << "Input: N, then N rows of six red numbers and one blue number.\n"
+                     << "--special-fuyun enables the additional 福运奖 coverage when officially active.\n";
+                return 0;
+            } else {
+                throw runtime_error("Unknown argument: " + arg);
+            }
+        }
+        if (selfTestMode) {
             selfTest();
             return 0;
         }
-        if (argc > 1 && string(argv[1]) == "--help") {
-            cout << "Usage: coverage_exact_ssq [--self-test] < portfolio.txt\n"
-                 << "Input: N, then N rows of six red numbers and one blue number.\n";
-            return 0;
-        }
-        printCoverage(readPortfolio(cin));
+        printCoverage(readPortfolio(cin), specialFuyun);
         return 0;
     } catch (const exception& error) {
         cerr << "ERROR: " << error.what() << "\n";
