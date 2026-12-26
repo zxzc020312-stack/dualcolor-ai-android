@@ -273,7 +273,7 @@ shape_script = Path("scripts/patch_shape_metrics.py")
 if shape_script.exists():
     shape_text = shape_script.read_text(encoding="utf-8")
     label = '"back-zone shape-aware model E/F scoring"'
-    if label in shape_text and "CombinationShapeAnalyzer.analyze(back" in path.read_text(encoding="utf-8"):
+    if label in shape_text and "CombinationShapeAnalyzer.analyze(back" in engine.read_text(encoding="utf-8"):
         label_at = shape_text.index(label)
         block_start = shape_text.rfind("replace_required(", 0, label_at)
         block_end = shape_text.index(")\n\nregistry", label_at) + 2
