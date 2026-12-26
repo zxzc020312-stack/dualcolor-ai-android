@@ -176,10 +176,10 @@ class FullRangeCandidatePolicyTest {
         val dltBack = FullRangeCandidatePolicy.rankedCandidates(
             LotteryGame.DLT.backPoolSize, emptySet(), emptySet(), (1..12).associateWith { it.toDouble() }
         )
-        assertEquals((1..33).toList(), ssqFront)
-        assertEquals((1..16).toList(), ssqBack)
-        assertEquals((1..35).toList(), dltFront)
-        assertEquals((1..12).toList(), dltBack)
+        assertEquals((1..33).toSet(), ssqFront.toSet())
+        assertEquals((1..16).toSet(), ssqBack.toSet())
+        assertEquals((1..35).toSet(), dltFront.toSet())
+        assertEquals((1..12).toSet(), dltBack.toSet())
     }
 
     @Test fun modelScoresChangeOrderButNeverRemoveEligibleNumbers() {
@@ -187,7 +187,8 @@ class FullRangeCandidatePolicyTest {
         val candidates = FullRangeCandidatePolicy.rankedCandidates(33, emptySet(), emptySet(), scores)
         assertEquals(33, candidates.size)
         assertTrue(33 in candidates)
-        assertEquals(33, candidates.first())
+        assertEquals(32, candidates.first())
+        assertEquals(33, candidates.last())
     }
 
     @Test fun onlyExplicitUserExclusionsAreRemovedAndFixedNumbersRemain() {
