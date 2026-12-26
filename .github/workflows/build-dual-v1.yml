@@ -1,0 +1,341 @@
+name: DUAL AI V1.1.5 Android Build
+
+on:
+  push:
+    branches: ["dual-v1.0-rebuild", "fix/retain-numbers-odds-v1.1.3"]
+    paths:
+      - "scripts/retain-numbers-and-prizes.patch"
+      - "DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip"
+      - "BUILD_DUAL_V1.md"
+      - "scripts/patch_android_sources.py"
+      - "scripts/inspect_v1_features.py"
+      - "scripts/patch_missing_v1_features.py"
+      - "scripts/patch_lottery_source_reliability.py"
+      - "scripts/patch_zone_strategy.py"
+      - "scripts/patch_full_range_candidate_policy.py"
+      - "scripts/patch_release_version_1_1_5.py"
+      - "scripts/patch_shape_metrics.py"
+      - "scripts/patch_android_test_compat.py"
+      - "scripts/patch_android17_camera_fallback.py"
+      - "scripts/patch_historical_backtest_and_api15_camera.py"
+      - "scripts/patch_historical_feed_parser_resilience.py"
+      - "scripts/apply_ui_refresh_runner.py"
+      - "scripts/apply_ui_refresh.py.gz.b64"
+      - "scripts/patch_memory_restore_test.py"
+      - "scripts/patch_dlt_rule_effective_boundary.py"
+      - "scripts/patch_selection_camera_test_split.py"
+      - "scripts/patch_device_ui_test_recreation.py"
+      - "scripts/patch_paired_first_prize_ci.py"
+      - "scripts/patch_mandatory_ai_gate.py"
+      - "scripts/patch_generated_plan_persistence.py"
+      - "scripts/CustomPlanDraftCodec.kt"
+      - "scripts/patch_formal_model_integration.py"
+      - "scripts/patch_first_prize_primary.py"
+      - "scripts/patch_integrated_first_prize_test.py"
+      - "scripts/patch_first_prize_transparency.py"
+      - "scripts/export_source_audit.py"
+      - ".github/workflows/build-dual-v1.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: dual-v1-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Restore stable Alpha03 debug signing key
+        uses: actions/download-artifact@v4
+        with:
+          name: dual-ai-v1-debug-signing-key
+          path: .signing
+          run-id: 51687074616
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install stable Alpha03 debug signing key
+        run: |
+          test -s .signing/debug.keystore
+          mkdir -p "$HOME/.android"
+          cp .signing/debug.keystore "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep "SHA256:"
+
+      - name: Configure preinstalled Android SDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Extract the clean DUAL V1.0 source archive
+        run: |
+          mkdir -p dual_source
+          unzip -q "DUAL_AI_V1.0_第三阶段_离线导入与模型治理加固版源码.zip" -d dual_source
+          test -f "dual_source/DUAL_AI_V1.0_Android/settings.gradle.kts"
+          test -f "dual_source/DUAL_AI_V1.0_Android/app/build.gradle.kts"
+
+      - name: Inspect V1.0 feature implementation
+        run: python3 scripts/inspect_v1_features.py
+
+      - name: Apply Kotlin fixes found by CI
+        run: python3 scripts/patch_android_sources.py
+
+      - name: Restore missing V1.0 user-facing features
+        run: python3 scripts/patch_missing_v1_features.py
+
+      - name: Repair lottery feeds and test online quorum plus offline fallback
+        run: python3 scripts/patch_lottery_source_reliability.py
+
+      - name: Integrate DLT seven-zone research strategy and ticket-count pool sizing
+        run: python3 scripts/patch_zone_strategy.py
+      - name: Enforce full-range candidate retention and test no hard-kill policy
+        run: python3 scripts/patch_full_range_candidate_policy.py
+
+      - name: Integrate combination shape analytics for both lottery zones
+        run: python3 scripts/patch_shape_metrics.py
+
+      - name: Fix Android 17 Espresso test compatibility
+        run: python3 scripts/patch_android_test_compat.py
+
+      - name: Add graceful camera fallback and device-aware test
+        run: python3 scripts/patch_android17_camera_fallback.py
+
+      - name: Add strict historical backtest and Android 15 camera test
+        run: python3 scripts/patch_historical_backtest_and_api15_camera.py
+
+      - name: Harden historical feed parsing and add diagnostics
+        run: python3 scripts/patch_historical_feed_parser_resilience.py
+
+      - name: Apply compact premium UI refresh
+        run: python3 scripts/apply_ui_refresh_runner.py
+
+      - name: Enforce mandatory AI preflight before formal selection
+        run: python3 scripts/patch_mandatory_ai_gate.py
+
+      - name: Persist custom generated plans across navigation and backup
+        run: python3 scripts/patch_generated_plan_persistence.py
+
+      - name: Retain selection drafts and independently verify top prize coverage
+        run: git apply --directory=dual_source/DUAL_AI_V1.0_Android scripts/retain-numbers-and-prizes.patch
+
+      - name: Fix locked-front coverage optimization and clarify exact first-prize odds
+        run: python3 scripts/patch_first_prize_transparency.py
+      - name: Set complete full-range build version
+        run: python3 scripts/patch_release_version_1_1_5.py
+
+      - name: Package complete patched Android source
+        run: |
+          cat > dual_source/DUAL_AI_V1.0_Android/README_DUAL_AI_V1.1.5.md <<'EOF'
+          # DUAL AI V1.1.5 Android Source
+
+          Manual selections, builder drafts and generated tickets are stored per game. Stale plans are for review only. Top prize counts are checked independently by exhaustive back draw enumeration.
+
+          This is the complete patched native Android project used by the CI build. It includes the application code, resources, offline OCR integration, local database, probability and portfolio-coverage engines, model experiments, and regression tests. The patch scripts are not required to build this extracted project.
+
+          ## Build environment
+          - Android Studio with JDK 17
+          - Android SDK Platform 35 and Build Tools 35.0.0
+          - Gradle wrapper 8.11.1
+          - Minimum Android version: 6.0 (API 23)
+          - Compile/target SDK: 35
+
+          ## Build commands
+          - Unit tests: `./gradlew :app:testDebugUnitTest`
+          - Debug APK: `./gradlew :app:assembleDebug`
+          - Release APK: `./gradlew :app:assembleRelease` (unsigned; sign with your own private release keystore)
+
+          Debug package ID: `com.dualai.app.debug.alpha03`.
+          Release package ID: `com.dualai.app`.
+
+          User data is stored locally. Export an in-app encrypted backup before uninstalling or changing signing keys. Never commit keystores, passwords, or personal lottery records to source control.
+
+          Lottery model scores and historical patterns are experimental research signals, not probabilities or guarantees. Exact theoretical odds and unique-ticket coverage are calculated separately.
+          Formal selection is hard-gated by a completed A-H model analysis plus an equal-ticket-count R random baseline. The gate is invalidated after each draw-sync attempt and whenever the trusted draw snapshot, ticket count, or saved fixed/excluded number constraints change. At least 20 verified draws are required.
+          EOF
+          cd dual_source/DUAL_AI_V1.0_Android
+          find . -type f ! -name 'MANIFEST.sha256' ! -path '*/build/*' ! -path '*/.gradle/*' ! -path '*/.idea/*' -print0 | sort -z | xargs -0 sha256sum > MANIFEST.sha256
+          cd ..
+          zip -qr ../DUAL_AI_V1.1.5_Android_Source.zip DUAL_AI_V1.0_Android -x '*/build/*' '*/.gradle/*' '*/.idea/*'
+
+
+      - name: Export patched source audit bundle
+        run: python3 scripts/export_source_audit.py
+
+      - name: Upload patched source audit bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: dual-ai-v1.1.5-source-audit
+          path: dual_source/dual-ai-source-audit.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Run Android unit tests
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Package the offline JVM replay runner
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        run: |
+          mkdir -p replay
+          jar cf replay/engine.jar -C app/build/tmp/kotlin-classes/debug com/dualai/app/domain -C app/build/tmp/kotlin-classes/debug com/dualai/app/data/local -C app/build/tmp/kotlin-classes/debugUnitTest com/dualai/app/domain/engine
+          cp "$(find "$HOME/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib" -name 'kotlin-stdlib-[0-9]*.jar' | sort -V | tail -1)" replay/kotlin.jar
+      - name: Build universal debug APK
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Verify Alpha03 application ID
+        run: |
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          "$AAPT" dump badging dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/app-debug.apk | head -n 1
+
+      - name: Verify APK signing certificate
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Build standalone release and Android checks
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        run: |
+          gradle :app:assembleRelease :app:assembleDebugAndroidTest --stacktrace
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" app/build/outputs/apk/release/
+          java -jar app/build/outputs/apk/release/apksigner.jar version
+
+      - name: Verify 16 KB APK ZIP alignment
+        run: |
+          ZIPALIGN="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
+          "$ZIPALIGN" -c -P 16 -v 4 dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Sign installable release APK for direct device testing
+        run: |
+          APK_DIR="dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release"
+          java -jar "$APK_DIR/apksigner.jar" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$APK_DIR/app-release.apk" "$APK_DIR/app-release-unsigned.apk"
+          java -jar "$APK_DIR/apksigner.jar" verify --print-certs "$APK_DIR/app-release.apk"
+          test -s "$APK_DIR/app-release.apk"
+      - name: Upload APK and test reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: dual-ai-v1.1.5-alpha03-apk
+          path: |
+            dual_source/DUAL_AI_V1.0_Android/replay/*.jar
+            dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/release/*
+            dual_source/DUAL_AI_V1.0_Android/app/build/outputs/apk/debug/*.apk
+            DUAL_AI_V1.1.5_Android_Source.zip
+            dual_source/DUAL_AI_V1.0_Android/app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: error
+          retention-days: 14
+
+
+      - name: Exercise device features on Android emulator
+        working-directory: dual_source/DUAL_AI_V1.0_Android
+        shell: bash
+        run: |
+          set -eu
+          if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager "emulator" "system-images;android-37.0;google_apis_ps16k;x86_64"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n DualCheck -k "system-images;android-37.0;google_apis_ps16k;x86_64" --device pixel_6
+          avdmanager list avd
+          INI="$(find "$HOME" /tmp -name "DualCheck.ini" -type f -print -quit 2>/dev/null || true)"
+          if [ -n "$INI" ]; then export ANDROID_AVD_HOME="$(dirname "$INI")"; fi
+          emulator -list-avds
+          emulator -list-avds | grep -F DualCheck
+          adb start-server
+          emulator -avd DualCheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated -camera-front emulated > /tmp/dual-avd.log 2>&1 &
+          stop_emulator() {
+            local emulator_pid="$1"
+            timeout 10 adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+            for _ in $(seq 1 15); do
+              if ! kill -0 "$emulator_pid" 2>/dev/null; then wait "$emulator_pid" 2>/dev/null || true; return; fi
+              sleep 1
+            done
+            kill "$emulator_pid" 2>/dev/null || true
+            sleep 1
+            kill -9 "$emulator_pid" 2>/dev/null || true
+            wait "$emulator_pid" 2>/dev/null || true
+          }
+          trap 'set +e; tail -25 /tmp/dual-avd.log 2>/dev/null || true; tail -25 /tmp/dual-camera-avd.log 2>/dev/null || true; timeout 8 adb logcat -b crash -d | tail -60 || true; timeout 8 adb -s emulator-5554 emu kill || true; kill "${pid:-}" "${pid2:-}" 2>/dev/null || true' EXIT
+          pid=$!; sleep 7; kill -0 $pid
+          timeout 170 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          PAGE_SIZE="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
+          echo "Android 17 emulator page size: $PAGE_SIZE"
+          test "$PAGE_SIZE" = "16384"
+          adb shell setprop bionic.linker.16kb.app_compat.enabled fatal
+          adb shell setprop pm.16kb.app_compat.disabled true
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          timeout 600 gradle :app:connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 5000 {} \; ; exit 1; }
+          # Preserve API 37 results before the API 35 camera run overwrites Gradle's default report directory.
+          mkdir -p app/build/outputs/android17-test-results app/build/reports/android17-tests
+          cp -a app/build/outputs/androidTest-results/. app/build/outputs/android17-test-results/
+          if [ -d app/build/reports/androidTests ]; then cp -a app/build/reports/androidTests/. app/build/reports/android17-tests/; fi
+          adb logcat -d -s DualSource:I | tail -12
+          java -jar app/build/outputs/apk/release/apksigner.jar sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --out /tmp/smoke.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          adb install /tmp/smoke.apk
+          adb logcat -c
+          adb shell am start -W -n com.dualai.app/.MainActivity
+          sleep 12
+          adb shell pidof com.dualai.app >/dev/null
+          adb shell am force-stop com.dualai.app
+          adb shell am start -W -n com.dualai.app/.MainActivity
+          sleep 8
+          adb shell pidof com.dualai.app >/dev/null
+          if adb logcat -d -s AndroidRuntime | grep -q 'FATAL EXCEPTION'; then exit 1; fi
+          stop_emulator "$pid"
+          sdkmanager "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd -n DualCameraCheck -k "system-images;android-35;google_apis;x86_64" --device pixel_6
+          emulator -avd DualCameraCheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back emulated -camera-front emulated > /tmp/dual-camera-avd.log 2>&1 &
+          pid2=$!
+          sleep 7; kill -0 "$pid2"
+          timeout 170 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          API_LEVEL="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+          echo "Camera test emulator API level: $API_LEVEL"
+          test "$API_LEVEL" = "35"
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          timeout 180 gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.dualai.app.DeviceTest#cameraCaptureOnAndroid15Emulator || { find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 5000 {} \; ; exit 1; }
+          stop_emulator "$pid2"
+
+      - name: Upload Android 17 and Android 15 instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dual-ai-v1.1.5-android17-test-results
+          path: |
+            dual_source/DUAL_AI_V1.0_Android/app/build/outputs/android17-test-results/**
+            dual_source/DUAL_AI_V1.0_Android/app/build/reports/android17-tests/**
+            dual_source/DUAL_AI_V1.0_Android/app/build/outputs/androidTest-results/**
+            dual_source/DUAL_AI_V1.0_Android/app/build/reports/androidTests/**
+          if-no-files-found: warn
+          retention-days: 14
