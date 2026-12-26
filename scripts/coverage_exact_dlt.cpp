@@ -192,6 +192,9 @@ void selfTest() {
                            (1ULL << 4) | (1ULL << 5);
     vector<Ticket> one{{front, findBackPair(1, 2)}};
     const auto c = exactCoverage(one);
+    cerr << "SELF_TEST_COUNTS";
+    for (long long value : c) cerr << " " << value;
+    cerr << "\\n";
     if (c[0] != 1 || c[1] != 21 || c[2] != 66 || c[6] <= c[5]) {
         throw runtime_error("Prize-tier coverage self-test failed");
     }
