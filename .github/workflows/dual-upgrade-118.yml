@@ -1,0 +1,57 @@
+name: Verify DUAL 1.1.4 to 1.1.8 in-place upgrade
+on:
+  push:
+    branches: ["dual-v1.0-rebuild"]
+    paths: [".github/workflows/dual-upgrade-118.yml", "scripts/test_upgrade_118.py"]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download previous signed build
+        uses: actions/download-artifact@v4
+        with:
+          name: dual-ai-v1.1.4-alpha03-apk
+          path: old
+          run-id: 51856920409
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download current signed build
+        uses: actions/download-artifact@v4
+        with:
+          name: dual-ai-v1.1.8-alpha03-apk
+          path: new
+          run-id: 51978799544
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upgrade signed release while preserving per-game on-device drafts
+        run: |
+          set -eu
+          if [ -e /dev/kvm ]; then sudo chown "$(id -un)" /dev/kvm; fi
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          IMG="system-images;android-37.0;google_apis_ps16k;x86_64"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "emulator" "platform-tools" "$IMG"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n DualUpgrade -k "$IMG" --device pixel_6
+          INI="$(find "$HOME" /tmp -name "DualUpgrade.ini" -type f -print -quit 2>/dev/null || true)"
+          if [ -n "$INI" ]; then export ANDROID_AVD_HOME="$(dirname "$INI")"; fi
+          adb start-server
+          emulator -avd DualUpgrade -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > /tmp/upgrade-avd.log 2>&1 &
+          trap 'tail -15 /tmp/upgrade-avd.log; timeout 10 adb emu kill || true' EXIT
+          timeout 180 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = "16384"
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 -u scripts/test_upgrade_118.py
