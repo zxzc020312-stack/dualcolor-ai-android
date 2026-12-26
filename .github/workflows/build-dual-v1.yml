@@ -13,6 +13,7 @@ on:
       - "scripts/patch_lottery_source_reliability.py"
       - "scripts/patch_zone_strategy.py"
       - "scripts/patch_full_range_candidate_policy.py"
+      - "scripts/patch_release_version_1_1_5.py"
       - "scripts/patch_shape_metrics.py"
       - "scripts/patch_android_test_compat.py"
       - "scripts/patch_android17_camera_fallback.py"
@@ -143,6 +144,8 @@ jobs:
 
       - name: Fix locked-front coverage optimization and clarify exact first-prize odds
         run: python3 scripts/patch_first_prize_transparency.py
+      - name: Set complete full-range build version
+        run: python3 scripts/patch_release_version_1_1_5.py
 
       - name: Package complete patched Android source
         run: |
