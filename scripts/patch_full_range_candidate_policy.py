@@ -223,3 +223,5 @@ for relative in [
     print("===== END DIAGNOSTIC " + relative + " =====")
 
 print("FULL_RANGE_CANDIDATE_POLICY_PATCH_OK")
+
+# CI trigger: re-run complete V1.1.5 integration after shape patch idempotence fix.
