@@ -101,7 +101,7 @@ new_method = r'''    private fun buildCandidates(
                 "组不同红球/前区组合，不足以保护" + count + "注的一等奖、二等奖覆盖；请放宽条件或减少注数。"
         }
 
-        val rng = Random(seed)
+        val rng = Random(seed.toInt())
         val candidateBudget = maxOf(12_000, count * 800)
         val candidates = LinkedHashMap<String, RankedTicket>()
 
