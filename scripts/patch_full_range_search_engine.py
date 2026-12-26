@@ -13,6 +13,13 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
 
 engine = MAIN / "domain/engine/ModelCompetitionEngine.kt"
 source = engine.read_text(encoding="utf-8")
+if "import kotlin.random.Random" not in source:
+    source = source.replace("import kotlin.math.abs", "import kotlin.math.abs\\nimport kotlin.random.Random", 1)
+source = source.replace(
+    '            val backPool = candidatePool(scores.back, BACK_POOL_LIMIT, constraints.fixedBack, constraints.excludedBack, game.backPickCount)\\n',
+    '',
+    1
+)
 
 # Full candidate pools are for eligibility, while the preferred/opposed pools
 # remain soft model opinions for transparent voting only.
@@ -106,33 +113,14 @@ new_method = r'''    private fun buildCandidates(
         val candidates = LinkedHashMap<String, RankedTicket>()
 
         fun sample(
-            pool: List<Int>, pickCount: Int, fixed: Set<Int>, scoreMap: Map<Int, Double>, forced: Int?
+            pool: List<Int>, pickCount: Int, fixed: Set<Int>, forced: Int?
         ): List<Int> {
             val chosen = (fixed + listOfNotNull(forced)).toMutableSet()
             if (chosen.size > pickCount || chosen.any { it !in pool }) return emptyList()
             val remaining = pool.filterNot { it in chosen }.toMutableList()
             while (chosen.size < pickCount) {
                 if (remaining.isEmpty()) return emptyList()
-                val uniformExploration = rng.nextDouble() < 0.55
-                val selectedIndex = if (uniformExploration) {
-                    rng.nextInt(remaining.size)
-                } else {
-                    val values = remaining.map { scoreMap[it] ?: 0.0 }
-                    val minimum = values.minOrNull() ?: 0.0
-                    val maximum = values.maxOrNull() ?: 0.0
-                    val weights = values.map { value ->
-                        0.25 + 0.75 * if (maximum > minimum) ((value - minimum) / (maximum - minimum)).coerceIn(0.0, 1.0) else 0.5
-                    }
-                    val target = rng.nextDouble() * weights.sum()
-                    var accumulated = 0.0
-                    var index = weights.lastIndex
-                    for (i in weights.indices) {
-                        accumulated += weights[i]
-                        if (target <= accumulated) { index = i; break }
-                    }
-                    index
-                }
-                chosen += remaining.removeAt(selectedIndex)
+                chosen += remaining.removeAt(rng.nextInt(remaining.size))
             }
             return chosen.sorted()
         }
@@ -144,9 +132,9 @@ new_method = r'''    private fun buildCandidates(
         }
 
         fun addCandidate(forcedFront: Int? = null, forcedBack: Int? = null) {
-            val front = sample(frontPool, game.frontPickCount, constraints.fixedFront, scores.front, forcedFront)
+            val front = sample(frontPool, game.frontPickCount, constraints.fixedFront, forcedFront)
             if (front.size != game.frontPickCount) return
-            val back = sample(backPool, game.backPickCount, constraints.fixedBack, scores.back, forcedBack)
+            val back = sample(backPool, game.backPickCount, constraints.fixedBack, forcedBack)
             if (back.size != game.backPickCount) return
             val ticket = Ticket.create(game, front, back)
             if (ticket.canonicalKey in candidates) return
