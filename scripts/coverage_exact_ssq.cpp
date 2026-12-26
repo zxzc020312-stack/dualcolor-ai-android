@@ -143,7 +143,7 @@ void selfTest() {
     for (int value = 1; value <= 6; ++value) redMask |= (1ULL << value);
     const vector<Ticket> one{{redMask, 0}};
     const auto c = exactCoverage(one);
-    const array<long long, 6> expected{1, 16, 178, 7857, 142740, 1107568};
+    const array<long long, 6> expected{1, 16, 178, 7873, 145348, 1107568};
     if (c != expected) {
         cerr << "ACTUAL";
         for (long long value : c) cerr << " " << value;
