@@ -1,0 +1,464 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 5e9dd91..0173783 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -13,8 +13,8 @@ android {
+         applicationId = "com.dualai.app"
+         minSdk = 23
+         targetSdk = 35
+-        versionCode = 17
+-        versionName = "1.1.6"
++        versionCode = 18
++        versionName = "1.1.7"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         vectorDrawables.useSupportLibrary = true
+     }
+diff --git a/app/src/main/java/com/dualai/app/domain/engine/AiAnalysisGate.kt b/app/src/main/java/com/dualai/app/domain/engine/AiAnalysisGate.kt
+index f33da82..9391d05 100644
+--- a/app/src/main/java/com/dualai/app/domain/engine/AiAnalysisGate.kt
++++ b/app/src/main/java/com/dualai/app/domain/engine/AiAnalysisGate.kt
+@@ -27,7 +27,7 @@ object AiAnalysisGate {
+             .sortedWith(compareBy<DrawEntity> { it.drawDateBoundaryEpochMillis ?: 0L }.thenBy { it.issue })
+             .toList()
+         val payload = buildString {
+-            append("DUAL-AI-PREFLIGHT-v2|").append(game.name).append('|')
++            append("DUAL-AI-PREFLIGHT-v3|").append(game.name).append('|')
+             append("rule=").append(if (game == LotteryGame.SSQ) OfficialRules.ssq2026.version else OfficialRules.dlt2026.version).append('|')
+             append("tickets=").append(ticketCount).append('|')
+             append("models=").append(ResearchModelRegistry.definitions.joinToString(",") {
+diff --git a/app/src/main/java/com/dualai/app/domain/engine/AnyPrizeOptimizer.kt b/app/src/main/java/com/dualai/app/domain/engine/AnyPrizeOptimizer.kt
+new file mode 100644
+index 0000000..74133f3
+--- /dev/null
++++ b/app/src/main/java/com/dualai/app/domain/engine/AnyPrizeOptimizer.kt
+@@ -0,0 +1,115 @@
++package com.dualai.app.domain.engine
++
++import com.dualai.app.domain.model.LotteryGame
++import com.dualai.app.domain.model.Ticket
++import java.util.Locale
++import kotlin.random.Random
++
++/** Break ties in the high-tier competition with actual draw counts. Search
++ * is bounded; coverage of each competing plan is exact. */
++object AnyPrizeOptimizer {
++    data class Improvement(val rows: List<Ticket>, val before: PortfolioCoverage,
++                           val after: PortfolioCoverage, val label: String) {
++        fun summary(): String {
++            fun percent(n: Long) = String.format(Locale.ROOT, "%.5f", 100.0 * n / after.totalOutcomes)
++            val gain = after.anyPrizeOutcomes - before.anyPrizeOutcomes
++            val state = if (after.game == LotteryGame.DLT) "" else
++                if (after.ssqFuYunActive == true) "（含福运奖）" else "（常规规则）"
++            val change = if (gain == 0L) "本轮没有额外增益" else "增加 " + percent(gain) + " 个百分点"
++            return "同预算 · " + rows.size + " 注 · " + label + "。至少中一次奖" + state + "从 " +
++                percent(before.anyPrizeOutcomes) + "% 到 " + percent(after.anyPrizeOutcomes) +
++                "%，" + change + "。比较的是本轮高奖级初选与最终方案，一等奖概率相同。"
++        }
++    }
++
++    fun refine(result: PortfolioTournament.Result, c: NumberConstraints, seed: Long, special: Boolean?): Improvement {
++        val original = result.winner.rows
++        val game = original.first().game
++        val reference = result.winner.coverage
++        val before = PortfolioCoverageEngine.calculate(original, special)
++        var best = Improvement(original, before, before, "保留初选")
++        val prefix = original.take(result.reserved)
++        val seen = mutableSetOf(original.toSet())
++        fun compete(rows: List<Ticket>, label: String) {
++            if (best.after.anyPrizeOutcomes == before.totalOutcomes || !seen.add(rows.toSet())) return
++            if (rows.take(prefix.size) != prefix || rows.size != original.size) return
++            val top = TopPlan.report(rows)
++            if (top.first != reference.first || top.union < reference.union || top.second < reference.second) return
++            val exact = PortfolioCoverageEngine.calculate(rows, special)
++            // When the special rule is unresolved, improve without sacrificing
++            // either scenario compared with the original portfolio.
++            if (special == null && game == LotteryGame.SSQ &&
++                requireNotNull(exact.anyPrizeOutcomesIfFuYunActive) < requireNotNull(before.anyPrizeOutcomesIfFuYunActive)) return
++            if (exact.anyPrizeOutcomes > best.after.anyPrizeOutcomes ||
++                (exact.anyPrizeOutcomes == best.after.anyPrizeOutcomes && special == null &&
++                 (exact.anyPrizeOutcomesIfFuYunActive ?: 0L) > (best.after.anyPrizeOutcomesIfFuYunActive ?: 0L))) {
++                best = Improvement(rows, before, exact, label)
++            }
++        }
++        compete(result.entries.first().rows, "精确构造")
++        if (original.distinctBy { it.frontMask }.size == original.size) {
++            val rng = Random(seed xor 0x414e5950L)
++            val freeBack = (1..game.backPoolSize).filter { it !in c.fixedBack && it !in c.excludedBack }
++            val need = game.backPickCount - c.fixedBack.size
++            val backs = (0L until Combinatorics.choose(freeBack.size, need)).map {
++                (c.fixedBack + RandomBaselineGenerator.unrank(freeBack, need, it)).sorted()
++            }
++            val free = (1..game.frontPoolSize).filter { it !in c.fixedFront && it !in c.excludedFront }
++            val count = game.frontPickCount - c.fixedFront.size
++            fun build(spread: Boolean): List<Ticket> {
++                val rows = prefix.toMutableList()
++                val hits = IntArray(17)
++                val used = mutableSetOf<List<Int>>()
++                fun mark(t: Ticket) {
++                    used.add(t.back)
++                    for (n in t.back) hits[n]++
++                }
++                rows.forEach(::mark)
++                while (rows.size < original.size) {
++                    val first = original.first { t -> rows.none { it.frontMask == t.frontMask } }.front
++                    var front = first
++                    fun cost(f: List<Int>): Int {
++                        val mask = f.fold(0L) { m, n -> m or (1L shl (n-1)) }
++                        var sum = 0
++                        for (t in rows) {
++                            if (t.frontMask == mask) return Int.MAX_VALUE
++                            val common = java.lang.Long.bitCount(mask and t.frontMask)
++                            sum += common * common * common
++                        }
++                        return sum
++                    }
++                    if (spread) {
++                        var bestCost = cost(front)
++                        repeat(96) {
++                            if (bestCost > 0) {
++                                val candidate = (c.fixedFront + free.shuffled(rng).take(count)).sorted()
++                                val score = cost(candidate)
++                                if (score < bestCost) { bestCost = score; front = candidate }
++                            }
++                        }
++                    }
++                    val back = backs.shuffled(rng).minByOrNull { pair ->
++                        var penalty = if (pair in used) 100000 else 0
++                        for (n in pair) penalty += hits[n] * 4
++                        if (game == LotteryGame.DLT) for (t in rows) {
++                            if (pair.any { it in t.back }) {
++                                val shared = front.count { it in t.front }
++                                penalty += shared * shared * 5
++                            }
++                        }
++                        penalty
++                    }!!
++                    val ticket = Ticket.create(game,front,back)
++                    rows.add(ticket)
++                    mark(ticket)
++                }
++                return rows
++            }
++            if (best.after.anyPrizeOutcomes < before.totalOutcomes) compete(build(true), "前后区分散")
++            if (best.after.anyPrizeOutcomes < before.totalOutcomes) compete(build(false), "后区重排")
++        }
++        check(best.after.anyPrizeOutcomes >= before.anyPrizeOutcomes)
++        check(PrizeAudit.inspect(best.rows).agreesWith(requireNotNull(best.after.top)))
++        return best
++    }
++}
+diff --git a/app/src/main/java/com/dualai/app/domain/engine/FormalSelectionEngine.kt b/app/src/main/java/com/dualai/app/domain/engine/FormalSelectionEngine.kt
+index caf5e1b..ac88808 100644
+--- a/app/src/main/java/com/dualai/app/domain/engine/FormalSelectionEngine.kt
++++ b/app/src/main/java/com/dualai/app/domain/engine/FormalSelectionEngine.kt
+@@ -9,7 +9,8 @@ import com.dualai.app.domain.model.Ticket
+ data class FormalSelectionResult(
+     val tickets: List<Ticket>,
+     val modelCompetition: ModelCompetitionResult?,
+-    val modelAnalysisMessage: String
++    val modelAnalysisMessage: String,
++    val finalCoverage: PortfolioCoverage
+ )
+ 
+ object FormalSelectionEngine {
+@@ -30,8 +31,10 @@ object FormalSelectionEngine {
+         check(analysis.modelCandidates.size == ResearchModelRegistry.definitions.size &&
+             analysis.modelCandidates.all { it.tickets.size == ticketCount } && analysis.randomBaseline.size == ticketCount)
+         val result = PortfolioTournament.run(game, ticketCount, constraints, seed)
+-        val rows = result.winner.rows
++        val state = if (game == LotteryGame.SSQ) SsqSpecialRuleResolver.nextDrawState(trusted) else null
++        val improved = AnyPrizeOptimizer.refine(result, constraints, seed, state)
++        val rows = improved.rows
+         check(PortfolioChallengeEngine.review(game, rows, constraints, analysis.frontVotes, analysis.backVotes).valid)
+-        return FormalSelectionResult(rows, analysis, result.summary())
++        return FormalSelectionResult(rows, analysis, improved.summary() + "\n" + result.summary(), improved.after)
+     }
+ }
+diff --git a/app/src/main/java/com/dualai/app/domain/engine/PortfolioCoverageEngine.kt b/app/src/main/java/com/dualai/app/domain/engine/PortfolioCoverageEngine.kt
+index 4469f70..57322ac 100644
+--- a/app/src/main/java/com/dualai/app/domain/engine/PortfolioCoverageEngine.kt
++++ b/app/src/main/java/com/dualai/app/domain/engine/PortfolioCoverageEngine.kt
+@@ -60,69 +60,67 @@ object PortfolioCoverageEngine {
+     /** Returns (normal-rule coverage, coverage if SSQ special 福运奖 is active). */
+     private fun ssqAnyPrize(tickets: List<Ticket>, onProgress: ((Double) -> Unit)?): Pair<Long, Long> {
+         val blueValues = tickets.map { it.back.single() }.toSet().size
+-        var normalWinning = 0L
+-        var specialWinning = 0L
+-        var completed = 0L
+-        val totalRedDraws = Combinatorics.choose(33, 6)
+-        Combinatorics.forEachCombinationMask(33, 6) { drawMask ->
+-            var normalRedOnlyPrize = false
+-            var specialRedOnlyPrize = false
+-            for (ticket in tickets) {
+-                val hits = java.lang.Long.bitCount(ticket.frontMask and drawMask)
+-                if (hits >= 4) normalRedOnlyPrize = true
+-                if (hits >= 3) specialRedOnlyPrize = true
+-                if (normalRedOnlyPrize && specialRedOnlyPrize) break
++        val total = Combinatorics.choose(33, 6)
++        if (blueValues == 16) {
++            onProgress?.invoke(1.0)
++            return (total * 16L) to (total * 16L)
++        }
++        val fronts = tickets.map { it.frontMask }.distinct().toLongArray()
++        var four = 0L
++        var three = 0L
++        visit(33, 6, total, onProgress) { drawn ->
++            var best = 0
++            for (front in fronts) {
++                best = maxOf(best, java.lang.Long.bitCount(front and drawn))
++                if (best >= 4) break
+             }
+-            normalWinning += if (normalRedOnlyPrize) 16L else blueValues.toLong()
+-            specialWinning += if (specialRedOnlyPrize) 16L else blueValues.toLong()
+-            completed++
+-            if (completed % 8192L == 0L) onProgress?.invoke(completed.toDouble() / totalRedDraws)
++            if (best >= 4) four++
++            if (best >= 3) three++
+         }
+-        onProgress?.invoke(1.0)
+-        return normalWinning to specialWinning
++        // Each drawn front already wins for all distinct blues in the plan.
++        fun union(hits: Long) = total * blueValues + hits * (16 - blueValues)
++        return union(four) to union(three)
+     }
+ 
+-    private data class BackMasks(val zero: Int, val one: Int, val two: Int)
+-
+-    /** DLT any-prize union: 2 back hits, or (1 back + >=2 front), or (0 back + >=3 front). */
++    /** For a fixed front draw, >=3 hits wins for all 66 backs. Otherwise
++     * every back hitting the union of pairs attached to 2-hit rows wins.
++     * Add the distinct exact pairs outside that union (0/1-hit rows). */
+     private fun dltAnyPrize(tickets: List<Ticket>, onProgress: ((Double) -> Unit)?): Long {
+-        val backMasks = ArrayList<BackMasks>(66)
+-        Combinatorics.forEachCombinationMask(12, 2) { drawMask ->
+-            var zero = 0
+-            var one = 0
+-            var two = 0
+-            tickets.forEachIndexed { index, ticket ->
+-                when (java.lang.Long.bitCount(ticket.backMask and drawMask)) {
+-                    0 -> zero = zero or (1 shl index)
+-                    1 -> one = one or (1 shl index)
+-                    2 -> two = two or (1 shl index)
+-                }
++        val fronts = LongArray(tickets.size) { tickets[it].frontMask }
++        val backs = IntArray(tickets.size) { tickets[it].backMask.toInt() }
++        val distinct = backs.distinct().toIntArray()
++        val counts = IntArray(1 shl 12) { -1 }
++        var winning = 0L
++        visit(35, 5, Combinatorics.choose(35, 5), onProgress) { drawn ->
++            var union = 0
++            for (i in fronts.indices) {
++                val k = java.lang.Long.bitCount(fronts[i] and drawn)
++                if (k >= 3) { union = 4095; break }
++                if (k == 2) union = union or backs[i]
++            }
++            if (counts[union] == -1) {
++                val left = 12 - Integer.bitCount(union)
++                counts[union] = 66 - left * (left - 1) / 2 + distinct.count { it and union == 0 }
+             }
+-            backMasks += BackMasks(zero, one, two)
++            winning += counts[union]
+         }
++        return winning
++    }
+ 
+-        val totalFrontDraws = Combinatorics.choose(35, 5)
+-        var completed = 0L
+-        var winningOutcomes = 0L
+-        Combinatorics.forEachCombinationMask(35, 5) { drawMask ->
+-            var frontAtLeastTwo = 0
+-            var frontAtLeastThree = 0
+-            tickets.forEachIndexed { index, ticket ->
+-                val hits = java.lang.Long.bitCount(ticket.frontMask and drawMask)
+-                val bit = 1 shl index
+-                if (hits >= 2) frontAtLeastTwo = frontAtLeastTwo or bit
+-                if (hits >= 3) frontAtLeastThree = frontAtLeastThree or bit
+-            }
+-            for (masks in backMasks) {
+-                if (masks.two != 0 ||
+-                    (frontAtLeastTwo and masks.one) != 0 ||
+-                    (frontAtLeastThree and masks.zero) != 0
+-                ) winningOutcomes++
+-            }
+-            completed++
+-            if (completed % 4096L == 0L) onProgress?.invoke(completed.toDouble() / totalFrontDraws)
++    // Fixed-population bit masks in ascending order, no per-draw boxing.
++    private inline fun visit(n: Int, k: Int, total: Long, noinline progress: ((Double) -> Unit)?, handle: (Long) -> Unit) {
++        var mask = (1L shl k) - 1
++        val limit = 1L shl n
++        var count = 0L
++        while (mask < limit) {
++            handle(mask)
++            count++
++            if (count % 16384L == 0L) progress?.invoke(count.toDouble() / total)
++            val low = mask and -mask
++            val next = mask + low
++            mask = next or ((next xor mask) ushr (2 + java.lang.Long.numberOfTrailingZeros(low)))
+         }
+-        onProgress?.invoke(1.0)
+-        return winningOutcomes
++        check(count == total)
++        progress?.invoke(1.0)
+     }
+ }
+diff --git a/app/src/main/java/com/dualai/app/domain/engine/PortfolioTournament.kt b/app/src/main/java/com/dualai/app/domain/engine/PortfolioTournament.kt
+index c63f866..3957709 100644
+--- a/app/src/main/java/com/dualai/app/domain/engine/PortfolioTournament.kt
++++ b/app/src/main/java/com/dualai/app/domain/engine/PortfolioTournament.kt
+@@ -12,7 +12,7 @@ object PortfolioTournament {
+     data class Result(val winner: Entry, val entries: List<Entry>, val reserved: Int) {
+         fun summary() = "前 " + reserved + " 注从全部合法范围抽取并保留。各方案一、二等奖联合覆盖（种） " +
+             entries.joinToString(" / ") { it.label + " " + it.coverage.union } +
+-            "。采用" + winner.label + "，前后区合计覆盖 " + winner.breadth +
++            "。高奖级初选采用" + winner.label + "，初选前后区合计覆盖 " + winner.breadth +
+             " 个不同号码。覆盖相同时优先分散，分散程度不改变一等奖概率。"
+     }
+     private val order = compareBy<Entry> { it.coverage.first }.thenBy { it.coverage.union }
+diff --git a/app/src/main/java/com/dualai/app/domain/engine/RollingBacktestEngine.kt b/app/src/main/java/com/dualai/app/domain/engine/RollingBacktestEngine.kt
+index 1d7f7c6..5d5f0c3 100644
+--- a/app/src/main/java/com/dualai/app/domain/engine/RollingBacktestEngine.kt
++++ b/app/src/main/java/com/dualai/app/domain/engine/RollingBacktestEngine.kt
+@@ -56,7 +56,7 @@ data class RollingBacktestReport(
+ object RollingBacktestEngine {
+     const val DEFAULT_MIN_TRAINING_DRAWS = 80
+     const val DEFAULT_TARGET_COUNT = 20
+-    const val ALGORITHM_VERSION = "DUAL-ROLLING-FIRST-4.0"
++    const val ALGORITHM_VERSION = "DUAL-ROLLING-FIRST-4.1"
+ 
+     fun trainingWindowBeforeTarget(chronologicalDraws: List<DrawEntity>, targetIndex: Int): List<DrawEntity> {
+         require(targetIndex in chronologicalDraws.indices)
+diff --git a/app/src/main/java/com/dualai/app/ui/screens/SelectionScreen.kt b/app/src/main/java/com/dualai/app/ui/screens/SelectionScreen.kt
+index c5a55b6..10f48ac 100644
+--- a/app/src/main/java/com/dualai/app/ui/screens/SelectionScreen.kt
++++ b/app/src/main/java/com/dualai/app/ui/screens/SelectionScreen.kt
+@@ -516,12 +516,8 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                     supportByTicket = supports
+                     reasonByTicket = reasons
+                 }
+-                val specialState = if (game == LotteryGame.SSQ) SsqSpecialRuleResolver.nextDrawState(currentDraws) else null
+-                val exactCoverage = withContext(Dispatchers.Default) {
+-                    PortfolioCoverageEngine.calculate(formal.tickets, ssqFuYunActive = specialState) {
+-                        progress = it.toFloat()
+-                    }
+-                }
++                val exactCoverage = formal.finalCoverage
++                progress = 1f
+                 persistGeneratedPlan(formal.tickets, supportByTicket, reasonByTicket,
+                     formal.modelCompetition, exactCoverage, currentFingerprint, auditInfo)
+                 tickets = formal.tickets
+@@ -618,7 +614,7 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                 }
+             }
+             LabelValue("基本金额", (count * game.basicPriceFen / 100).toString() + " 元")
+-            if (!research) Text("保留 " + count / 5 + " 注全范围探索。其余组合先保证整注不重复，再比较一、二等奖联合覆盖。", style = MaterialTheme.typography.bodySmall)
++            if (!research) Text("保留 " + count / 5 + " 注全范围探索。优先保证整注不重复，再提高一、二等奖联合覆盖，最后精算任意奖覆盖。", style = MaterialTheme.typography.bodySmall)
+             LabelValue("可选组合", String.format(java.util.Locale.ROOT, "%,d", available))
+             if (available < count) Text("可选组合不足。请减少注数、调整设置或使用自定义选号。", color = MaterialTheme.colorScheme.error)
+             Button(onClick = { if (research) generateResearchPlan() else generateFormalPlan() },
+@@ -724,7 +720,7 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                     Text("实验参与系数（基础值 → 重合折减后） · "+auditInfo)
+                     Text("系数只影响实验候选排序，原始投票仍完整保留；不代表预测概率。")
+                 } else {
+-                    Text(auditInfo)
++                    Text(if (auditInfo.startsWith("同预算")) auditInfo.substringAfter('\n') else auditInfo)
+                     Text(if (tickets.isEmpty()) "这是正式选号前置分析，尚未生成正式组合。A-H提供号码层面的赞成、反对、待定意见，R提供同注数随机对照；当前没有模型获得正式预测影响权重。" else "正式方案已由数学覆盖引擎独立生成。A-H提供号码层面的赞成、反对、待定意见，R提供同注数随机对照；当前没有模型获得正式预测影响权重。")
+                 }
+                 Text("研究截止期：${result.cutoffIssue} · 历史样本：${result.drawCount}期 · 研究模型：${result.modelCandidates.size}个（含挑战者）", style = MaterialTheme.typography.bodyMedium)
+@@ -779,11 +775,15 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                     Text("本轮同注数随机对照覆盖一等奖 " + reference.first + " 种、二等奖 " + reference.second +
+                         " 种、两级合计 " + reference.union + " 种。单次对照只能比较覆盖，不能证明预测能力。",style = MaterialTheme.typography.bodySmall)
+                 }
++                if (!research && auditInfo.startsWith("同预算")) {
++                    Text(auditInfo.substringBefore('\n'), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
++                }
+                 Text("当前规则口径下至少中任意奖：${(result.anyPrizeProbability * 100).toBigDecimal().setScale(6, java.math.RoundingMode.HALF_UP)}%", style = MaterialTheme.typography.bodyMedium)
+                 if (game == LotteryGame.SSQ && result.anyPrizeOutcomesIfFuYunActive != null && result.ssqFuYunActive != true) {
+                     val special = result.anyPrizeOutcomesIfFuYunActive.toDouble() / result.totalOutcomes * 100.0
+                     Text("若福运特别规定生效：${special.toBigDecimal().setScale(6, java.math.RoundingMode.HALF_UP)}%", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodyMedium)
+                 }
++                Text("任意奖包含小奖。一次中奖可能低于整套成本，不代表回本或盈利。无需为扩大覆盖追加预算。", style = MaterialTheme.typography.bodySmall)
+                 Text("一等奖覆盖只取去重后的有效组合数；任意奖覆盖通过完整开奖空间并集精确计算，不把单注概率简单相加。", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+             }
+         }
+@@ -862,7 +862,7 @@ fun SelectionScreen(game: LotteryGame, plainMode: Boolean, onGameChange: (Lotter
+                         val ruleVersion = if (game == LotteryGame.SSQ) OfficialRules.ssq2026.version else OfficialRules.dlt2026.version
+                         val portfolio = ForecastLockRequest(
+                             game = game, issue = issue, forecastDeadlineEpochMillis = schedule.salesCloseEpochMillis,
+-                            ruleVersion = ruleVersion, modelVersion = "DUAL-PORTFOLIO-1.1.6",
++                            ruleVersion = ruleVersion, modelVersion = "DUAL-PORTFOLIO-1.1.7",
+                             tickets = tickets, historicalDraws = verifiedDraws,
+                             modelEvidenceSnapshot = evidenceSnapshot(currentCompetition) + "\n" + (challengeReport?.evidenceSnapshot ?: ""), scheduleConfirmed = true
+                         )
+diff --git a/app/src/test/java/com/dualai/app/domain/engine/AnyPrizeOptimizerTest.kt b/app/src/test/java/com/dualai/app/domain/engine/AnyPrizeOptimizerTest.kt
+new file mode 100644
+index 0000000..fad8605
+--- /dev/null
++++ b/app/src/test/java/com/dualai/app/domain/engine/AnyPrizeOptimizerTest.kt
+@@ -0,0 +1,67 @@
++package com.dualai.app.domain.engine
++
++import com.dualai.app.domain.model.LotteryGame
++import com.dualai.app.domain.model.Ticket
++import org.junit.Assert.*
++import org.junit.Test
++
++class AnyPrizeOptimizerTest {
++    @Test fun exactAnyCoverageCannotReduceHighTierCoverageOrSpendMore() {
++        for (game in LotteryGame.entries) for (n in listOf(5,10,20,30)) {
++            val c = NumberConstraints(setOf(4),setOf(9),emptySet(),setOf(3))
++            val trial = PortfolioTournament.run(game,n,c,90821L)
++            val optimized = AnyPrizeOptimizer.refine(trial,c,90821L,null)
++            assertEquals(n,optimized.rows.distinct().size)
++            assertEquals(trial.winner.rows.take(n/5),optimized.rows.take(n/5))
++            assertTrue(optimized.rows.all { 4 in it.front && 9 !in it.front && 3 !in it.back })
++            assertTrue(optimized.after.anyPrizeOutcomes >= optimized.before.anyPrizeOutcomes)
++            assertEquals(optimized.before.firstPrizeOutcomes,optimized.after.firstPrizeOutcomes)
++            assertTrue(optimized.after.top!!.union >= optimized.before.top!!.union)
++            assertTrue(optimized.after.top!!.second >= optimized.before.top!!.second)
++            if (game == LotteryGame.SSQ) {
++                assertTrue(optimized.after.anyPrizeOutcomesIfFuYunActive!! >= optimized.before.anyPrizeOutcomesIfFuYunActive!!)
++            }
++        }
++    }
++    @Test fun unrestrictedSsqCanCoverEveryBlueWithinAnExistingTwentyLinePlan() {
++        val c = NumberConstraints()
++        val result = PortfolioTournament.run(LotteryGame.SSQ,20,c,817L)
++        val best = AnyPrizeOptimizer.refine(result,c,817L,null)
++        assertEquals((1..16).toSet(),best.rows.flatMap { it.back }.toSet())
++        assertEquals(17721088L,best.after.anyPrizeOutcomes)
++        assertEquals(20L,best.after.firstPrizeOutcomes)
++    }
++    @Test fun repeatedFrontAndFixedBackRemainLegal() {
++        for (g in LotteryGame.entries) {
++            val c = NumberConstraints(fixedFront=(1..g.frontPickCount).toSet())
++            val trial = PortfolioTournament.run(g,10,c,346L)
++            val plan = AnyPrizeOptimizer.refine(trial,c,346L,null)
++            assertEquals(10,plan.rows.distinct().size)
++            assertTrue(plan.rows.all { it.front.toSet()==c.fixedFront })
++            val fixed = NumberConstraints(fixedBack=(1..g.backPickCount).toSet())
++            val locked = AnyPrizeOptimizer.refine(PortfolioTournament.run(g,5,fixed,20L),fixed,20L,true)
++            assertTrue(locked.rows.all { it.back.toSet()==fixed.fixedBack })
++        }
++    }
++    @Test fun dltFullEnumerationChecksEveryWinningPairAndCountsEachOnce() {
++        val g = LotteryGame.DLT
++        val rows = listOf(
++            Ticket.create(g,listOf(1,2,3,4,5),listOf(1,2)),
++            Ticket.create(g,listOf(1,2,3,7,8),listOf(1,2)),
++            Ticket.create(g,listOf(1,2,3,4,5),listOf(1,12)),
++            Ticket.create(g,listOf(11,12,23,24,35),listOf(5,11)))
++        val backs = mutableListOf<Long>()
++        Combinatorics.forEachCombinationMask(12,2) { backs.add(it) }
++        var total = 0L
++        Combinatorics.forEachCombinationMask(35,5) { front ->
++            for (back in backs) {
++                for (ticket in rows) {
++                    val f = java.lang.Long.bitCount(front and ticket.frontMask)
++                    val b = java.lang.Long.bitCount(back and ticket.backMask)
++                    if (ExactProbabilityEngine.dltTier(f,b) != null) { total++; break }
++                }
++            }
++        }
++        assertEquals(total,PortfolioCoverageEngine.calculate(rows + rows.first()).anyPrizeOutcomes)
++    }
++}
