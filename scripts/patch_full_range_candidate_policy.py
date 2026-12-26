@@ -225,3 +225,5 @@ for relative in [
 print("FULL_RANGE_CANDIDATE_POLICY_PATCH_OK")
 
 # CI trigger: re-run complete V1.1.5 integration after shape patch idempotence fix.
+
+# CI trigger: validate bounded-search compatibility with the legacy shape analytics patch.
