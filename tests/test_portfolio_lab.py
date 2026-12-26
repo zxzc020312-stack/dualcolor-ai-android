@@ -1,0 +1,48 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "scripts" / "portfolio_lab.py"
+spec = importlib.util.spec_from_file_location("portfolio_lab", MODULE_PATH)
+lab = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lab)
+
+
+class PortfolioLabTests(unittest.TestCase):
+    def test_dlt_pairs_are_unique_and_degree_balanced(self):
+        pairs = lab.balanced_dlt_back_pairs(10, 20261228)
+        self.assertEqual(len(pairs), 10)
+        self.assertEqual(len({tuple(pair) for pair in pairs}), 10)
+        degree = [sum(number in pair for pair in pairs) for number in range(1, 13)]
+        self.assertLessEqual(max(degree) - min(degree), 1)
+
+    def test_ssq_blues_cover_all_before_repeating(self):
+        blues = lab.balanced_ssq_blues(20, 20261228)
+        self.assertEqual(set(blues), set(range(1, 17)))
+        degree = [blues.count(number) for number in range(1, 17)]
+        self.assertLessEqual(max(degree) - min(degree), 1)
+
+    def test_rules(self):
+        self.assertEqual(lab.dlt_prize([1,2,3,4,5],[1,2],[1,2,3,4,5],[1,2]), 1)
+        self.assertEqual(lab.dlt_prize([1,2,3,4,5],[1,2],[1,2,3,4,5],[1,3]), 2)
+        self.assertEqual(lab.dlt_prize([1,2,3,4,5],[1,2],[1,2,3,4,6],[1,2]), 3)
+        self.assertEqual(lab.dlt_prize([1,2,3,4,5],[1,2],[1,2,3,6,7],[1,2]), 5)
+        self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,4,5,6],1), 1)
+        self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,4,5,6],2), 2)
+        self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,4,7,8],1), 3)
+        self.assertEqual(lab.ssq_prize([1,2,3,4,5,6],1,[1,2,3,7,8,9],2,True), 7)
+
+    def test_snapshot_is_immutable_and_time_ordered(self):
+        portfolio = {"game":"SSQ","tickets":[{"red":[1,2,3,4,5,6],"blue":1}]}
+        snapshot = lab.lock_snapshot(portfolio,"TEST","2030-01-01T21:00:00+08:00","2030-01-01T20:00:00+08:00")
+        lab.verify_snapshot(snapshot)
+        changed = dict(snapshot)
+        changed["tickets"] = []
+        with self.assertRaises(ValueError):
+            lab.verify_snapshot(changed)
+        with self.assertRaises(ValueError):
+            lab.lock_snapshot(portfolio,"TEST","2030-01-01T20:00:00+08:00","2030-01-01T21:00:00+08:00")
+
+
+if __name__ == "__main__":
+    unittest.main()
